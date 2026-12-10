@@ -292,6 +292,13 @@ pub(crate) mod machinability {
     mod tests;
 }
 #[path = "."]
+pub(crate) mod manufacture {
+    #[allow(unused_imports)]
+    pub use solidcraft_engine::schema::manufacture::*;
+    #[path = "manufacture_tests.rs"]
+    mod tests;
+}
+#[path = "."]
 pub(crate) mod mass_properties {
     #[allow(unused_imports)]
     pub use solidcraft_engine::schema::mass_properties::*;

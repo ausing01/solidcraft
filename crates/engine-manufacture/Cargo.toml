@@ -1,0 +1,28 @@
+[package]
+# Include the ignored inputs staged by scripts/package-inputs.py before cargo package/publish.
+include = ["**"]
+name = "solidcraft-engine-manufacture"
+description = "SolidCraft engine commands: Manufacture (manufacture.*), the design's machining job, its toolpaths, G-code and simulation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["solidcore"]
+# solidcore, the kernel we ship (crates/kernel's `solidcore`); off in the kernel stub build
+# (`cargo xtask kernel-stub`, docs/design/kernel-layer.md §3).
+solidcore = ["solidcraft-engine/solidcore"]
+
+[dependencies]
+cad-values = { workspace = true }
+manufacture-geom = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+solidcraft-doc = { workspace = true }
+solidcraft-engine = { workspace = true }
+solidcraft-io = { workspace = true }
+solidcraft-manufacture-model = { workspace = true }
+solidcraft-manufacture-post = { workspace = true }

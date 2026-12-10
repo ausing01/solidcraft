@@ -38,6 +38,9 @@ solidcraft-feature-shaft-spline = { path = "crates/feature-shaft-spline", defaul
 solidcraft-feature-weld = { path = "crates/feature-weld", default-features = false }
 solidcraft-feature-plastic = { path = "crates/feature-plastic", default-features = false }
 solidcraft-feature-cam = { path = "crates/feature-cam" }
+solidcraft-manufacture-model = { path = "crates/manufacture-model" }
+solidcraft-manufacture-post = { path = "crates/manufacture-post" }
+solidcraft-engine-manufacture = { path = "crates/engine-manufacture", default-features = false }
 solidcraft-feature-forms = { path = "crates/feature-forms" }
 solidcraft-feature-contact = { path = "crates/feature-contact", default-features = false }
 solidcraft-sketch = { path = "crates/sketch", default-features = false }
@@ -116,6 +119,9 @@ cad-refusals = { path = "solidcore/crates/cad-refusals" }
 cad-mesh = { path = "solidcore/crates/cad-mesh" }
 # The placement maths kernels and the app share (docs/design/kernel-layer.md §3): neutral, no kernel.
 cad-geom = { path = "solidcore/crates/cad-geom" }
+# Machining geometry on plain values (offsets, toolpath IR, 2.5D planning, checks, simulation): the
+# computing core of the Manufacture workspace, kernel-free like the open maths crates.
+manufacture-geom = { path = "solidcore/crates/manufacture-geom" }
 # The B-spline basis kernels and the app share (docs/design/kernel-layer.md §3): neutral, no kernel.
 solidcore-nurbs = { path = "solidcore/crates/solidcore-nurbs" }
 # Geometry as data (solidcore's layers §1, "Record"): the B-rep record, its structural validation

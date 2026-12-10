@@ -416,6 +416,7 @@ mod sketch_store;
 /// API: it grows and shrinks as families move.
 #[doc(hidden)]
 pub mod family_support {
+    pub use super::features::sketch_id;
     pub use super::sketch::edit as sketch_edit;
     pub use super::sketch_store::{active as active_sketch, read as read_sketch};
 }
@@ -795,7 +796,7 @@ static FAMILIES: std::sync::OnceLock<Vec<(&'static str, &'static [CommandSpec])>
 
 /// The keys of the families [`gather_command_specs`] reads, in toolbar order. `install` must
 /// hand over exactly these.
-const FAMILY_KEYS: &[&str] = &["cam"];
+const FAMILY_KEYS: &[&str] = &["cam", "manufacture"];
 
 /// Hands the engine the commands of the families that live in crates of their own. Call it
 /// through `solidcraft_engine_app::install()`, first thing in every program: the engine can't
@@ -872,6 +873,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(vertex_chamfer::COMMANDS.iter());
     v.extend(features_more::COMMANDS.iter());
     v.extend(family("cam"));
+    v.extend(family("manufacture"));
     v.extend(cell_grid::COMMANDS.iter());
     v.extend(tab_slot::COMMANDS.iter());
     v.extend(mesh::COMMANDS.iter());

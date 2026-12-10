@@ -8,11 +8,14 @@
 use solidcraft_engine::doc::{Document, SavedModel};
 use solidcraft_engine::{CommandSpec, Session};
 
+/// The Manufacture family's functions for the window (`plan_inputs`, `watch_run`).
+pub use solidcraft_engine_manufacture as manufacture;
+
 /// Hands the engine the command families that live in crates of their own. Call it first thing
 /// in `main`; tests needn't (the `test-support` feature calls it at load). Calling it again does
 /// nothing.
 pub fn install() {
-    solidcraft_engine::cmd::install(&[("cam", solidcraft_engine_cam::COMMANDS)]);
+    solidcraft_engine::cmd::install(&[("cam", solidcraft_engine_cam::COMMANDS), ("manufacture", solidcraft_engine_manufacture::COMMANDS)]);
 }
 
 /// Test binaries: [`install`] runs when the binary loads, before the test harness starts, so no

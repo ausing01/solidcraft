@@ -3662,6 +3662,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
+name = "manufacture-geom"
+version = "0.1.0"
+dependencies = [
+ "cad-geom",
+ "cad-mesh",
+ "cad-values",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "maybe-owned"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6493,6 +6504,7 @@ dependencies = [
  "solidcraft-geom",
  "solidcraft-image-orientation",
  "solidcraft-kernel",
+ "solidcraft-manufacture-model",
  "solidcraft-profile",
  "solidcraft-render",
  "solidcraft-sketch",
@@ -6586,6 +6598,7 @@ version = "0.60.0"
 dependencies = [
  "solidcraft-engine",
  "solidcraft-engine-cam",
+ "solidcraft-engine-manufacture",
 ]
 
 [[package]]
@@ -6597,6 +6610,21 @@ dependencies = [
  "solidcraft-feature-cam",
  "solidcraft-kernel",
  "solidcraft-sketch",
+]
+
+[[package]]
+name = "solidcraft-engine-manufacture"
+version = "0.60.0"
+dependencies = [
+ "cad-values",
+ "manufacture-geom",
+ "serde",
+ "serde_json",
+ "solidcraft-doc",
+ "solidcraft-engine",
+ "solidcraft-io",
+ "solidcraft-manufacture-model",
+ "solidcraft-manufacture-post",
 ]
 
 [[package]]
@@ -7005,6 +7033,27 @@ dependencies = [
  "solidcraft-ui-kit",
  "tiny-skia",
  "toml 1.1.8+spec-1.1.0",
+]
+
+[[package]]
+name = "solidcraft-manufacture-model"
+version = "0.60.0"
+dependencies = [
+ "cad-values",
+ "manufacture-geom",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "solidcraft-manufacture-post"
+version = "0.60.0"
+dependencies = [
+ "cad-values",
+ "manufacture-geom",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
