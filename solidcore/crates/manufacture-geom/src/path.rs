@@ -336,3 +336,17 @@ fn expand_cycle(c: &DrillCycle, out: &mut Vec<Move>) {
     }
     out.push(Move::Rapid { to: at(c.retract) });
 }
+
+/// The lowest and highest corners the tip reaches over all of `paths` (arcs' bulges included),
+/// each path taken to start at its first move's target; `None` when no path moves.
+pub fn extents<'a>(paths: impl IntoIterator<Item = &'a Toolpath>) -> Option<(Vec3, Vec3)> {
+    let mut out: Option<(Vec3, Vec3)> = None;
+    for path in paths {
+        let Some(start) = path.moves.iter().find_map(Move::target) else {
+            continue;
+        };
+        let s = path.stats(start, 1.0);
+        out = Some(out.map_or((s.min, s.max), |(lo, hi)| (lo.min(s.min), hi.max(s.max))));
+    }
+    out
+}

@@ -7028,6 +7028,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "solidcraft-manufacture-post"
+version = "0.60.0"
+dependencies = [
+ "cad-values",
+ "manufacture-geom",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "solidcraft-math"
 version = "0.60.0"
 dependencies = [
