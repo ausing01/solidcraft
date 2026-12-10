@@ -26,11 +26,12 @@ fn setup_job(s: &mut Session) {
     run(s, "manufacture.setup.set", json!({"id": 1, "plane": "XY", "stock": {"min": [-5.0, -5.0, -3.0], "max": [45.0, 35.0, 0.0]}}));
 }
 
+/// Speeds every built-in machine runs (their placeholder spindles all reach 5000 rev/min).
 fn contour_and_drill(s: &mut Session) {
     run(
         s,
         "manufacture.operation.set",
-        json!({"setup": 1, "tool": 1, "kind": {"type": "contour", "source": {"sketch": "Outline"}, "side": "outside"}, "top": 0.0, "bottom": -3.0, "feed": 600.0, "spindle_rpm": 8000.0}),
+        json!({"setup": 1, "tool": 1, "kind": {"type": "contour", "source": {"sketch": "Outline"}, "side": "outside"}, "top": 0.0, "bottom": -3.0, "feed": 600.0, "spindle_rpm": 5000.0}),
     );
     run(
         s,
@@ -116,8 +117,8 @@ fn post_takes_a_machine_definition_and_post_file() {
     let machines = run(&mut s, "manufacture.machines", json!({}));
     let mut machine = machines["machines"][0]["definition"].clone();
     machine["name"] = json!("Shop mill");
-    machine["spindle"]["max_rpm"] = json!(5000.0);
-    // 8000 rpm is beyond this machine.
+    machine["spindle"]["max_rpm"] = json!(4000.0);
+    // 5000 rpm is beyond this machine.
     assert!(s.execute("manufacture.post", &json!({"machine": machine})).is_err());
     machine["spindle"]["max_rpm"] = json!(10000.0);
     let mut file = machines["posts"][0]["file"].clone();
@@ -152,12 +153,12 @@ fn plan_inputs_run_off_the_session() {
     plate(&mut s);
     setup_job(&mut s);
     contour_and_drill(&mut s);
-    let inputs = solidcraft_engine_manufacture::plan_inputs(&s, 1, 0.005).unwrap_or_else(|e| panic!("{e}"));
+    let inputs = solidcraft_engine_app::manufacture::plan_inputs(&s, 1, 0.005).unwrap_or_else(|e| panic!("{e}"));
     let plan = std::thread::spawn(move || inputs.run()).join().unwrap_or_else(|_| panic!("the planning thread")).unwrap_or_else(|e| panic!("{e}"));
     let listed = run(&mut s, "manufacture.toolpath", json!({"operation": 1}));
     assert_eq!(listed["moves"].as_u64(), Some(plan.toolpath.moves.len() as u64));
-    assert!(solidcraft_engine_manufacture::plan_inputs(&s, 9, 0.005).is_err());
-    assert!(solidcraft_engine_manufacture::plan_inputs(&s, 1, f64::NAN).is_err());
+    assert!(solidcraft_engine_app::manufacture::plan_inputs(&s, 9, 0.005).is_err());
+    assert!(solidcraft_engine_app::manufacture::plan_inputs(&s, 1, f64::NAN).is_err());
 }
 
 #[test]
@@ -260,7 +261,7 @@ fn simulate_reports_gouges_into_the_model_and_volumes() {
     run(&mut s, "manufacture.simulate", json!({}));
     assert!(std::sync::Arc::ptr_eq(&before, &s.doc));
     // The step-by-step runner has the same steps.
-    let watch = solidcraft_engine_manufacture::watch_run(&mut s, None, 0.5, 10_000.0).unwrap_or_else(|e| panic!("{e}"));
+    let watch = solidcraft_engine_app::manufacture::watch_run(&mut s, None, 0.5, 10_000.0).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(watch.setup, 1);
     assert_eq!(watch.rpm, vec![8000.0]);
 }

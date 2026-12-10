@@ -6556,7 +6556,6 @@ dependencies = [
  "solidcraft-doc",
  "solidcraft-dynamics",
  "solidcraft-engine-app",
- "solidcraft-engine-manufacture",
  "solidcraft-feature-cell-grid",
  "solidcraft-feature-contact",
  "solidcraft-feature-drawing",
