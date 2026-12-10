@@ -59,7 +59,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&JOB)
         .output(output_schema_for::<JobResult>)
         .params("No parameters. Returns {tools, setups, operations}: the design's tool library, setups and operations. See docs/manufacture.md"),
-    CommandSpec::new("manufacture.tool.set", "Set Tool", solidcraft_engine::checked!("manufacture.tool.set", tool_set))
+    CommandSpec::new("manufacture.tool.set", "Tool Library", solidcraft_engine::checked!("manufacture.tool.set", tool_set))
         .icon("hole")
         .doc_only()
         .contract(&TOOL_SET)
@@ -74,7 +74,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&DELETE)
         .output(output_schema_for::<DeleteResult>)
         .params("id: tool number. Refused while an operation uses it."),
-    CommandSpec::new("manufacture.setup.set", "Set Setup", solidcraft_engine::checked!("manufacture.setup.set", setup_set))
+    CommandSpec::new("manufacture.setup.set", "New Setup", solidcraft_engine::checked!("manufacture.setup.set", setup_set))
         .icon("gear")
         .doc_only()
         .contract(&SETUP_SET)
@@ -89,7 +89,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&DELETE)
         .output(output_schema_for::<DeleteResult>)
         .params("id: setup number. Refused while an operation is in it."),
-    CommandSpec::new("manufacture.operation.set", "Set Operation", solidcraft_engine::checked!("manufacture.operation.set", operation_set))
+    CommandSpec::new("manufacture.operation.set", "New Operation", solidcraft_engine::checked!("manufacture.operation.set", operation_set))
         .icon("extrude")
         .doc_only()
         .contract(&OPERATION_SET)
@@ -107,7 +107,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&DELETE)
         .output(output_schema_for::<DeleteResult>)
         .params("id: operation number."),
-    CommandSpec::new("manufacture.toolpath", "Plan Toolpath", solidcraft_engine::checked!("manufacture.toolpath", toolpath))
+    CommandSpec::new("manufacture.toolpath", "Generate Toolpaths", solidcraft_engine::checked!("manufacture.toolpath", toolpath))
         .icon("measure")
         .read_only()
         .noundo()

@@ -197,6 +197,10 @@ pub mod log_file;
 mod look_at_tests;
 #[cfg(test)]
 mod manage_dialogs_tests;
+pub(crate) mod manufacture_dialogs;
+pub(crate) mod manufacture_operation;
+pub(crate) use solidcraft_manufacture_view::tree as manufacture_tree;
+pub(crate) mod manufacture_ui;
 mod material_card_review;
 mod material_editor;
 
@@ -1050,6 +1054,8 @@ pub struct SolveApp {
     pub design_report: Option<design_report::DesignReport>,
     /// The Bill of Materials window, when open.
     pub bom: Option<bom_panel::BomPanel>,
+    /// The Manufacture workspace's window state: the Job panel, dialogs and generated toolpaths.
+    pub manufacture: manufacture_ui::ManufactureUi,
     material_card_review: Option<material_card_review::ReviewWindow>,
     /// Context menus, rename box and Properties window.
     pub menu: context_menu::MenuState,
@@ -1561,6 +1567,7 @@ impl SolveApp {
             sketch_report: None,
             design_report: None,
             bom: None,
+            manufacture: manufacture_ui::ManufactureUi::default(),
             material_card_review: None,
             menu: context_menu::MenuState::default(),
             gesture: mouse_gesture::State::default(),
@@ -3901,6 +3908,9 @@ impl SolveApp {
         }
         if id == "document.inspect" {
             design_report::open(self);
+            return;
+        }
+        if manufacture_ui::start(self, id) {
             return;
         }
         if id == "assembly.bom" {
@@ -6301,6 +6311,7 @@ impl SolveApp {
         issue_report::CadInput::block(self, ui, report_input);
         params_dialog::show(self, ui.ctx());
         design_properties::show(self, ui.ctx());
+        manufacture_dialogs::show(self, ui.ctx());
         new_linked::show(self, ui.ctx());
         sketch_report::show(self, ui.ctx());
         design_report::show(self, ui.ctx());
