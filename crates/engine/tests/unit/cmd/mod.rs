@@ -149,6 +149,7 @@ pub(crate) mod machinability {
     #[path = "machinability_tests.rs"]
     mod tests;
 }
+mod manufacture_tests;
 #[path = "."]
 pub(crate) mod materials {
     #[path = "material_card_persistence_tests.rs"]

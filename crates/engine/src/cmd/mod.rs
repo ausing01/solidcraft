@@ -416,6 +416,7 @@ mod sketch_store;
 /// API: it grows and shrinks as families move.
 #[doc(hidden)]
 pub mod family_support {
+    pub use super::features::sketch_id;
     pub use super::sketch::edit as sketch_edit;
     pub use super::sketch_store::{active as active_sketch, read as read_sketch};
 }

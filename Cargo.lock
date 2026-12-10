@@ -6556,6 +6556,7 @@ dependencies = [
  "solidcraft-doc",
  "solidcraft-dynamics",
  "solidcraft-engine-app",
+ "solidcraft-engine-manufacture",
  "solidcraft-feature-cell-grid",
  "solidcraft-feature-contact",
  "solidcraft-feature-drawing",
@@ -6597,6 +6598,7 @@ version = "0.60.0"
 dependencies = [
  "solidcraft-engine",
  "solidcraft-engine-cam",
+ "solidcraft-engine-manufacture",
 ]
 
 [[package]]
@@ -6608,6 +6610,21 @@ dependencies = [
  "solidcraft-feature-cam",
  "solidcraft-kernel",
  "solidcraft-sketch",
+]
+
+[[package]]
+name = "solidcraft-engine-manufacture"
+version = "0.60.0"
+dependencies = [
+ "cad-values",
+ "manufacture-geom",
+ "serde",
+ "serde_json",
+ "solidcraft-doc",
+ "solidcraft-engine",
+ "solidcraft-io",
+ "solidcraft-manufacture-model",
+ "solidcraft-manufacture-post",
 ]
 
 [[package]]

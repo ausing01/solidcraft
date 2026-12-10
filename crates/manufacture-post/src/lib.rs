@@ -24,7 +24,7 @@ pub use machine::{Axes, Kinematics, Machine, Spindle, ToolChanger, Travel};
 pub use manufacture_geom::Readback;
 pub use parse::parse;
 pub use post::{CommentStyle, Drilling, LineNumbers, Post, Units};
-pub use program::{Program, ProgramOp, plain};
+pub use program::{MAX_PROGRAM_NUMBER, Program, ProgramOp, plain};
 use serde::{Deserialize, Serialize};
 
 /// A program written for a machine, and its checks.
