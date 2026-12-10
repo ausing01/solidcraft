@@ -3662,6 +3662,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
+name = "manufacture-geom"
+version = "0.1.0"
+dependencies = [
+ "cad-geom",
+ "cad-values",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "maybe-owned"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7005,6 +7015,16 @@ dependencies = [
  "solidcraft-ui-kit",
  "tiny-skia",
  "toml 1.1.8+spec-1.1.0",
+]
+
+[[package]]
+name = "solidcraft-manufacture-model"
+version = "0.60.0"
+dependencies = [
+ "cad-values",
+ "manufacture-geom",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

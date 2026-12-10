@@ -69,6 +69,10 @@ pub const TABLE: &[(&str, Class)] = &[
     // kernel only through the adapter's router (above it in the same layer, INTRA_LAYER_ORDER)
     ("feature-sheet-metal", Class::Layer(1)),
     ("feature-cam", Class::Layer(1)),
+    // Manufacture (CAM): the job a design saves, and posting toolpaths to G-code through machine and
+    // post files; their geometry is solidcore's manufacture-geom
+    ("manufacture-model", Class::Layer(1)),
+    ("manufacture-post", Class::Layer(1)),
     // Forms: editable subdivision cages, their fitting, Match and pipes, on geom alone (its kernel
     // services through geom), so the kernel adapter's tests can build Form cages
     ("feature-forms", Class::Layer(1)),
@@ -106,6 +110,7 @@ pub const TABLE: &[(&str, Class)] = &[
     // command families in crates of their own, each built on the engine, and the crate that hands
     // every family to the engine for each program (solidcraft_engine_app::install)
     ("engine-cam", Class::Layer(4)),
+    ("engine-manufacture", Class::Layer(4)),
     ("engine-app", Class::Layer(4)),
     ("ui-egui", Class::Layer(5)),
     ("gpu", Class::Layer(5)),
@@ -202,6 +207,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["feature-sheet-metal", "feature-plastic"],
     // a command family builds on the engine; engine-app installs every family
     &["engine", "engine-cam", "engine-app"],
+    &["engine", "engine-manufacture", "engine-app"],
     // the engine's integration tests install every family first (dev only: cargo refuses a normal cycle)
     &["engine-app", "engine"],
 ];
