@@ -6652,6 +6652,11 @@ pub fn is_counted_body_name(name: &str) -> bool {
     name.strip_prefix("Body").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<usize>().is_ok())
 }
 
+/// Whether the design has no manufacturing job, which is then not saved.
+fn manufacture_is_empty(job: &std::sync::Arc<solidcraft_manufacture_model::Job>) -> bool {
+    job.is_empty()
+}
+
 /// The document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Document {
@@ -6856,6 +6861,10 @@ pub struct Document {
     /// read from the bend. Off until asked for (`sheet.bend_notes.add`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bend_notes: Vec<crate::bend_notes::BendNote>,
+    /// The manufacturing job (docs/manufacture.md): tool library, setups and operations. Toolpaths
+    /// are planned from it on demand and never saved. Shared, so an undo step costs nothing.
+    #[serde(default, skip_serializing_if = "manufacture_is_empty")]
+    pub manufacture: std::sync::Arc<solidcraft_manufacture_model::Job>,
     /// What was hidden when the design was saved. A session takes it from here when the design
     /// opens and keeps the live state itself (`browser.visibility`: saved, and undone like any
     /// other change), so a document in a session leaves this empty; the session puts it back when
@@ -7271,6 +7280,7 @@ impl Document {
             welds: Vec::new(),
             weld_execution_class: None,
             bend_notes: Vec::new(),
+            manufacture: Default::default(),
             visibility: Visibility::default(),
             drawings: Vec::new(),
             plugin_data: Default::default(),

@@ -6503,6 +6503,7 @@ dependencies = [
  "solidcraft-geom",
  "solidcraft-image-orientation",
  "solidcraft-kernel",
+ "solidcraft-manufacture-model",
  "solidcraft-profile",
  "solidcraft-render",
  "solidcraft-sketch",
