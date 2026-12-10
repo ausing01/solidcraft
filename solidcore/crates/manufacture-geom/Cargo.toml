@@ -14,6 +14,7 @@ categories = ["mathematics"]
 # transcendentals), plus serde for the toolpath IR and thiserror for its error.
 [dependencies]
 cad-geom = { version = "0.1.0", path = "../cad-geom" }
+cad-mesh = { version = "0.1.0", path = "../cad-mesh" }
 cad-values = { version = "0.1.0", path = "../cad-values" }
 serde = { version = "1", features = ["derive"] }
 thiserror = { workspace = true }

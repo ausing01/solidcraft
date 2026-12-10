@@ -724,16 +724,8 @@ fn part_triangles(s: &Session, setup: &mf::Setup, names: Option<&[String]>, cmd:
         if names.is_some_and(|n| !n.contains(&body.name)) {
             continue;
         }
-        let mesh = body.mesh();
-        if triangles.len().saturating_add(mesh.triangles.len()) > MAX_PART_TRIANGLES {
-            return Err(bad(cmd, "the model has too many triangles to simulate against; pick `bodies` or use `part: false`"));
-        }
-        for t in &mesh.triangles {
-            let at = |i: u32| mesh.positions.get(i as usize).map(|v| setup.to_local(*v));
-            if let [Some(a), Some(b), Some(c)] = t.map(at) {
-                triangles.push([a, b, c]);
-            }
-        }
+        manufacture_geom::frame::mesh_to_local(&setup.frame, &body.mesh(), &mut triangles, MAX_PART_TRIANGLES)
+            .map_err(|e| bad(cmd, format!("{e}; pick `bodies` or use `part: false`")))?;
     }
     Ok(triangles)
 }

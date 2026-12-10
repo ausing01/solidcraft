@@ -218,3 +218,25 @@ pub fn region_to_work(region: &Region2, plane: &Plane, frame: &Plane) -> Result<
 pub fn triangle_to_local(f: &Plane, t: [Vec3; 3]) -> [Vec3; 3] {
     t.map(|p| to_local(f, p))
 }
+
+/// The triangles of `mesh` in the work frame `f`, appended to `out`; triangles naming a
+/// vertex the mesh lacks are skipped. Refused when `out` would pass `max` triangles.
+pub fn mesh_to_local(
+    f: &Plane,
+    mesh: &cad_mesh::Mesh,
+    out: &mut Vec<[Vec3; 3]>,
+    max: usize,
+) -> Result<()> {
+    if out.len().saturating_add(mesh.triangles.len()) > max {
+        return Err(crate::GeomError::Limit(format!(
+            "the model has more than {max} triangles to simulate against"
+        )));
+    }
+    for t in &mesh.triangles {
+        let at = |i: u32| mesh.positions.get(i as usize).map(|v| to_local(f, *v));
+        if let [Some(a), Some(b), Some(c)] = t.map(at) {
+            out.push([a, b, c]);
+        }
+    }
+    Ok(())
+}
