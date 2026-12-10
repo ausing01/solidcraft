@@ -1,0 +1,25 @@
+[package]
+name = "manufacture-geom"
+description = "Machining geometry on plain values: arc-preserving region offsets, the toolpath IR, 2.5D milling toolpaths, safety checks, read-back comparison and height-map material removal. Belongs to no kernel."
+edition = "2024"
+license.workspace = true
+version.workspace = true
+rust-version = "1.88"
+repository = "https://github.com/tangency-labs/solidcore"
+keywords = ["cad", "cam", "toolpath", "machining"]
+categories = ["mathematics"]
+
+# Layers §3: kernel-free maths on plain numbers and `cad-values`' types, like the open maths crates.
+# It names only `cad-values` (points, regions) and `cad-geom` (vector maths, the `det`
+# transcendentals), plus serde for the toolpath IR and thiserror for its error.
+[dependencies]
+cad-geom = { version = "0.1.0", path = "../cad-geom" }
+cad-values = { version = "0.1.0", path = "../cad-values" }
+serde = { version = "1", features = ["derive"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

@@ -116,6 +116,9 @@ cad-refusals = { path = "solidcore/crates/cad-refusals" }
 cad-mesh = { path = "solidcore/crates/cad-mesh" }
 # The placement maths kernels and the app share (docs/design/kernel-layer.md §3): neutral, no kernel.
 cad-geom = { path = "solidcore/crates/cad-geom" }
+# Machining geometry on plain values (offsets, toolpath IR, 2.5D planning, checks, simulation): the
+# computing core of the Manufacture workspace, kernel-free like the open maths crates.
+manufacture-geom = { path = "solidcore/crates/manufacture-geom" }
 # The B-spline basis kernels and the app share (docs/design/kernel-layer.md §3): neutral, no kernel.
 solidcore-nurbs = { path = "solidcore/crates/solidcore-nurbs" }
 # Geometry as data (solidcore's layers §1, "Record"): the B-rep record, its structural validation

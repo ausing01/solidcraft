@@ -656,7 +656,7 @@ pub fn from_metadata(meta: &Value, root: Option<&std::path::Path>) -> Result<Vec
 /// record or kernel error, so they are not solidcore dependencies for the seam, adapter or coupling
 /// rules.
 pub const NEUTRAL_CRATES: &[&str] =
-    &["cad-values", "cad-mesh", "cad-geom", "cad-refusals", "solidcore-numerics", "solidcore-geom", "solidcore-nurbs"];
+    &["cad-values", "cad-mesh", "cad-geom", "cad-refusals", "manufacture-geom", "solidcore-numerics", "solidcore-geom", "solidcore-nurbs"];
 
 /// The allowlist of today's direct uses of solidcore's inner crates.
 pub const SEAM_LIST: &str = "xtask/solidcore-seam.txt";
