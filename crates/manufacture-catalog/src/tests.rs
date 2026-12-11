@@ -149,6 +149,20 @@ fn etl_corner_chamfer_tapered_and_mm_tools() {
 }
 
 #[test]
+fn etl_run_together_end_marker_closes_its_skipped_block() {
+    // Some real files run end markers together with no line break.
+    let first = etl_necked().replace(
+        "BEGIN_CUSTOM_GEO;\nToolDiameter;1;55;CAPTION;x;\nEND_CUSTOM_GEO;\n",
+        "BEGIN_CUSTOM_GEO;\nBEGIN_CUSTOM_GEO_ITEM;\nx;1;2;CAPTION;\nEND_CUSTOM_GEO_ITEMEND_CUSTOM_GEO;\n",
+    );
+    assert!(first.contains("ITEMEND_CUSTOM_GEO"));
+    let s = first + &etl_necked().replace("953610-C3", "SECOND");
+    let read = read_etl(&s, "Harvey Tool", "").unwrap();
+    assert_eq!(read.items.len(), 2, "{:?}", read.skipped);
+    assert_eq!(read.items.get(1).unwrap().edp, "SECOND");
+}
+
+#[test]
 fn etl_bad_tool_is_skipped_and_reading_goes_on() {
     let mut s = String::from("BEGIN_OPERATION;\n");
     s += &text_field("ToolID", "BAD1");

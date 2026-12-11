@@ -50,7 +50,8 @@ pub fn read_etl(text: &str, maker: &str, group: &str) -> Result<Read<CatalogTool
         let word = line.split(';').next().unwrap_or("").trim();
         if let Some((end, depth)) = skipping {
             let begin = SKIPPED_BLOCKS.iter().find(|(_, e)| *e == end).map(|(b, _)| *b).unwrap_or("");
-            if word == end {
+            // Some files run end markers together with no line break (`END_CUSTOM_GEO_ITEMEND_CUSTOM_GEO`).
+            if word == end || word.ends_with(end) {
                 skipping = if depth <= 1 { None } else { Some((end, depth - 1)) };
             } else if word == begin {
                 skipping = Some((end, depth.saturating_add(1)));
