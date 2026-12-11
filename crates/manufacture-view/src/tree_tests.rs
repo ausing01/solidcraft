@@ -84,7 +84,8 @@ fn a_folded_setup_hides_its_operations_but_keeps_its_status() {
 fn a_setup_shows_the_worst_status_of_its_operations() {
     assert_eq!(roll_up(&[Status::UpToDate, Status::OutOfDate, Status::Generating]), Some(Status::OutOfDate));
     assert_eq!(roll_up(&[Status::UpToDate, Status::Failed("no room".into()), Status::OutOfDate]), Some(Status::Failed("no room".into())));
-    assert_eq!(roll_up(&[Status::UpToDate, Status::Locked]), Some(Status::Locked));
+    assert_eq!(roll_up(&[Status::UpToDate, Status::Locked]), Some(Status::UpToDate), "a lock stays on its operation");
+    assert_eq!(roll_up(&[Status::Locked, Status::OutOfDate]), Some(Status::OutOfDate));
     assert_eq!(roll_up(&[Status::Suppressed, Status::UpToDate]), Some(Status::UpToDate), "suppressed operations do not count");
     assert_eq!(roll_up(&[Status::Suppressed]), None);
     assert_eq!(roll_up(&[]), None);

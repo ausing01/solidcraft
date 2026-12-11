@@ -70,8 +70,14 @@ impl Status {
 }
 
 /// The worst status among `children` (suppressed ones ignored), or `None` when nothing counts.
+/// A locked operation counts as up to date, so its lock is not shown on the setup as well.
 pub fn roll_up<'a>(children: impl IntoIterator<Item = &'a Status>) -> Option<Status> {
-    children.into_iter().filter(|s| **s != Status::Suppressed).max_by_key(|s| s.severity()).cloned()
+    children
+        .into_iter()
+        .filter(|s| **s != Status::Suppressed)
+        .map(|s| if *s == Status::Locked { &Status::UpToDate } else { s })
+        .max_by_key(|s| s.severity())
+        .cloned()
 }
 
 /// What a tree row stands for.
