@@ -149,6 +149,11 @@ impl Setup {
         frame::to_model(&self.frame, p)
     }
 
+    /// A direction in work coordinates, in model space.
+    pub fn dir_to_model(&self, d: Vec3) -> Vec3 {
+        frame::dir_to_model(&self.frame, d)
+    }
+
     /// The setup's Z axis in model space.
     pub fn tool_axis(&self) -> Vec3 {
         frame::tool_axis(&self.frame)

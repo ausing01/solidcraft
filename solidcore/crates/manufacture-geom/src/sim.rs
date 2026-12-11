@@ -708,9 +708,33 @@ impl Runner {
             .sum()
     }
 
+    /// Height of the stock's bottom (work Z).
+    pub fn floor(&self) -> f64 {
+        self.floor
+    }
+    /// Height of the stock's top (work Z).
+    pub fn top(&self) -> f64 {
+        self.top
+    }
+
+    /// How many moves are done when operation `index` (into [`Runner::operations`]) has run.
+    pub fn operation_end(&self, index: usize) -> usize {
+        self.ops
+            .get(index)
+            .map_or(self.segs.len(), |o| o.first_step + o.steps)
+    }
+
     /// Runs (or goes back) to `until` moves done.
     pub fn advance(&mut self, until: usize) {
+        self.advance_limited(until, f64::INFINITY);
+    }
+
+    /// Runs (or goes back) toward `until` moves done, stopping after the move during which
+    /// about `budget` grid cells have been visited, so a window can catch up over a few frames
+    /// instead of stopping for one long jump. True once `until` is reached.
+    pub fn advance_limited(&mut self, until: usize, budget: f64) -> bool {
         let until = until.min(self.segs.len());
+        let mut spent = 0.0f64;
         if until < self.step {
             if let Some(c) = self.checkpoints.iter().rev().find(|c| c.step <= until) {
                 self.heights.clone_from(&c.heights);
@@ -739,6 +763,8 @@ impl Runner {
                 if let Some((_, c)) = &cutter {
                     let n = (seg.length() / (self.grid.cell * 0.5)).ceil().max(1.0);
                     let count = n as usize;
+                    let side = 2.0 * c.r.max(c.shank) / self.grid.cell + 1.0;
+                    spent += n * side * side;
                     for k in 1..=count {
                         let p = seg.point_at(k as f64 / n);
                         stamp(
@@ -767,7 +793,11 @@ impl Runner {
                     heights: self.heights.clone(),
                 });
             }
+            if spent >= budget {
+                break;
+            }
         }
+        self.step >= until
     }
 }
 
@@ -984,7 +1014,15 @@ pub struct Surface {
 impl Simulation {
     /// The stock top averaged into blocks, at most `max_cells` of them.
     pub fn surface(&self, max_cells: usize) -> Surface {
-        let g = &self.grid;
+        Surface::of(&self.grid, &self.heights, max_cells)
+    }
+}
+
+impl Surface {
+    /// The heights of `grid` (row by row, as [`Runner::heights`]) averaged into blocks, at most
+    /// `max_cells` of them.
+    pub fn of(grid: &Grid, heights: &[f32], max_cells: usize) -> Surface {
+        let g = grid;
         let mut f = 1usize;
         while g.nx.div_ceil(f) * g.ny.div_ceil(f) > max_cells.max(4) {
             f += 1;
@@ -996,7 +1034,7 @@ impl Simulation {
                 let (mut sum, mut n) = (0.0f64, 0u32);
                 for iy in by * f..((by + 1) * f).min(g.ny) {
                     for ix in bx * f..((bx + 1) * f).min(g.nx) {
-                        sum += f64::from(self.heights.get(iy * g.nx + ix).copied().unwrap_or(0.0));
+                        sum += f64::from(heights.get(iy * g.nx + ix).copied().unwrap_or(0.0));
                         n += 1;
                     }
                 }

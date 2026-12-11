@@ -21,7 +21,8 @@ use solidcraft_engine::cmd::family_support::sketch_id;
 use solidcraft_engine::params::bad;
 use solidcraft_engine::schema::manufacture::{
     DeleteParams, DeleteResult, JobParams, JobResult, MachinesParams, MachinesResult, OperationSetParams, OperationSetResult, PostParams, PostResult,
-    SetupSetParams, SetupSetResult, SimulateParams, SimulateResult, ToolSetParams, ToolSetResult, ToolpathParams, ToolpathResult,
+    SetupSetParams, SetupSetResult, SimulateParams, SimulateResult, StockParams, StockResult, ToolSetParams, ToolSetResult, ToolpathParams,
+    ToolpathResult,
 };
 use solidcraft_engine::schema::{TypedContract, output_schema_for};
 use solidcraft_engine::{Result, Session};
@@ -48,6 +49,7 @@ const TOOLPATH: TypedContract<ToolpathParams> = TypedContract::new();
 const MACHINES: TypedContract<MachinesParams> = TypedContract::new();
 const POST: TypedContract<PostParams> = TypedContract::new();
 const SIMULATE: TypedContract<SimulateParams> = TypedContract::new();
+const STOCK: TypedContract<StockParams> = TypedContract::new();
 
 /// The Manufacture commands.
 pub static COMMANDS: &[CommandSpec] = &[
@@ -144,6 +146,17 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params(
             "setup? (the first), operations?: [numbers] (all in the setup), resolution?: 0.5 (mm), tolerance?, until?, part?: true, bodies?: [names], surface?: 0, tolerance_chord?: 0.005. \
              Cuts the setup's stock away along the toolpaths (a height map) and reports gouges, shank hits, rapids through material and cuts below the stock, with volumes. Does not change the design.",
+        ),
+    CommandSpec::new("manufacture.stock", "Stock Model", solidcraft_engine::checked!("manufacture.stock", stock_model))
+        .icon("box")
+        .read_only()
+        .noundo()
+        .contract(&STOCK)
+        .output(output_schema_for::<StockResult>)
+        .params(
+            "setup? (the first), after?: an operation of the setup (default the last; 0: the raw stock), resolution?: 1 (mm), surface?: 0. The in-process stock: the setup's stock as its \
+             operations (suppressed ones left out) leave it after `after`. Returns {setup, operations, grid, volumes: {stock, left, removed}, triangles, surface?}. In the window the Stock button \
+             shows it hidden, opaque or see-through. Does not change the design.",
         ),
 ];
 
@@ -788,6 +801,63 @@ fn part_triangles(s: &Session, setup: &mf::Setup, names: Option<&[String]>, cmd:
             .map_err(|e| bad(cmd, format!("{e}; pick `bodies` or use `part: false`")))?;
     }
     Ok(triangles)
+}
+
+fn stock_model(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "manufacture.stock";
+    object(p, cmd)?;
+    let job = s.doc.manufacture.clone();
+    let setup_id = match p.get("setup") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(number_id(v, "setup", cmd)?),
+    };
+    let setup = setup_of(&job, setup_id, cmd)?;
+    let stock = setup.stock.ok_or_else(|| bad(cmd, format!("setup {} has no stock: give it `stock` {{min, max}}", setup.id)))?;
+    let in_setup: Vec<&mf::Operation> = job.operations.iter().filter(|o| o.setup == setup.id).collect();
+    let upto = match p.get("after") {
+        None | Some(Value::Null) => in_setup.len(),
+        Some(v) => {
+            let id =
+                v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad(cmd, "`after` is an operation number, or 0 for the raw stock"))?;
+            if id == 0 {
+                0
+            } else {
+                in_setup
+                    .iter()
+                    .position(|o| o.id == id)
+                    .map(|i| i + 1)
+                    .ok_or_else(|| bad(cmd, format!("operation {id} is not in setup {}", setup.id)))?
+            }
+        }
+    };
+    let cell = match p.get("resolution") {
+        None | Some(Value::Null) => 1.0,
+        Some(v) => v
+            .as_f64()
+            .filter(|r| r.is_finite() && (manufacture_geom::sim::MIN_CELL..=100.0).contains(r))
+            .ok_or_else(|| bad(cmd, "`resolution` is between 0.01 and 100 mm"))?,
+    };
+    let ids: Vec<u32> = in_setup.iter().take(upto).filter(|o| !o.suppressed).map(|o| o.id).collect();
+    let planned = ids.iter().map(|id| plan_operation(s, &job, *id, mf::DEFAULT_TOLERANCE, cmd)).collect::<Result<Vec<_>>>()?;
+    let ops: Vec<manufacture_geom::SimOp> =
+        planned.iter().map(|pl| manufacture_geom::SimOp { operation: pl.op.id, tool: pl.tool, toolpath: &pl.plan.toolpath }).collect();
+    let (grid, after) = manufacture_geom::stock_after_operations(&stock, &ops, cell, setup.clearance).map_err(|e| bad(cmd, e.to_string()))?;
+    let heights = after.last().cloned().unwrap_or_else(|| vec![stock.max[2] as f32; grid.cells()]);
+    let mesh = manufacture_geom::height_mesh(&grid, &heights, stock.min[2]).map_err(|e| bad(cmd, e.to_string()))?;
+    let full = (stock.max[0] - stock.min[0]) * (stock.max[1] - stock.min[1]) * (stock.max[2] - stock.min[2]);
+    let left = mesh.volume();
+    let mut out = json!({
+        "setup": setup.id,
+        "operations": ids,
+        "grid": to_json(&grid, cmd)?,
+        "volumes": {"stock": full, "left": left, "removed": (full - left).max(0.0)},
+        "triangles": mesh.len(),
+    });
+    if let Some(n) = p.get("surface").and_then(Value::as_u64).filter(|n| *n > 0) {
+        let sim = manufacture_geom::Surface::of(&grid, &heights, usize::try_from(n).unwrap_or(usize::MAX).min(250_000));
+        out["surface"] = to_json(&sim, cmd)?;
+    }
+    Ok(out)
 }
 
 fn simulate(s: &mut Session, p: &Value) -> Result<Value> {

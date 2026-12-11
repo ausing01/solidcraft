@@ -95,6 +95,9 @@ pub enum NodeKind {
     Operation(u32),
     /// Posted programs, one row per post run.
     Programs,
+    /// A setup's stock marker: a row among its operations, dragged to show the stock the
+    /// operations above it leave ([`crate::stock`]).
+    Stock(u32),
 }
 
 impl NodeKind {
@@ -107,6 +110,7 @@ impl NodeKind {
             NodeKind::Programs => 4,
             NodeKind::Setup(id) => (1 << 32) | u64::from(id),
             NodeKind::Operation(id) => (2 << 32) | u64::from(id),
+            NodeKind::Stock(id) => (3 << 32) | u64::from(id),
         }
     }
 
@@ -123,6 +127,7 @@ impl NodeKind {
             },
             1 => Some(NodeKind::Setup(low)),
             2 => Some(NodeKind::Operation(low)),
+            3 => Some(NodeKind::Stock(low)),
             _ => None,
         }
     }
@@ -136,6 +141,7 @@ impl NodeKind {
             NodeKind::Programs => "programs".into(),
             NodeKind::Setup(id) => format!("setup:{id}"),
             NodeKind::Operation(id) => format!("operation:{id}"),
+            NodeKind::Stock(id) => format!("stock:{id}"),
         }
     }
 }
@@ -177,6 +183,17 @@ impl Flags {
 /// operations under it (in the order they run), then Programs. `status` gives each operation's
 /// toolpath state; `folded` holds the setups whose operations are hidden.
 pub fn rows(job: &Job, status: &dyn Fn(&Operation) -> Status, folded: &BTreeSet<u32>) -> Vec<Row> {
+    rows_with_stock(job, status, folded, &|_| None)
+}
+
+/// [`rows`] with each setup's stock marker among its operations where `marker` places it
+/// (`None`: no marker for that setup). The marker row's detail is left for the panel to fill.
+pub fn rows_with_stock(
+    job: &Job,
+    status: &dyn Fn(&Operation) -> Status,
+    folded: &BTreeSet<u32>,
+    marker: &dyn Fn(u32) -> Option<crate::stock::StockAt>,
+) -> Vec<Row> {
     let mut out = vec![
         Row { kind: NodeKind::Job, depth: 0, name: None, detail: None, status: None, folder: true },
         Row { kind: NodeKind::Tools, depth: 1, name: None, detail: Some(job.tools.len().to_string()), status: None, folder: false },
@@ -196,9 +213,17 @@ pub fn rows(job: &Job, status: &dyn Fn(&Operation) -> Status, folded: &BTreeSet<
         if folded.contains(&setup.id) {
             continue;
         }
-        for (op, state) in ops.into_iter().zip(states) {
+        let at = marker(setup.id).map(|m| crate::stock::marker_index(job, setup.id, m));
+        let stock_row = Row { kind: NodeKind::Stock(setup.id), depth: 3, name: None, detail: None, status: None, folder: false };
+        for (i, (op, state)) in ops.into_iter().zip(states).enumerate() {
+            if at == Some(i) {
+                out.push(stock_row.clone());
+            }
             let detail = job.tool(op.tool).map(|t| format!("T{} \u{2300}{}", t.id, trim_number(t.diameter)));
             out.push(Row { kind: NodeKind::Operation(op.id), depth: 3, name: Some(op.name.clone()), detail, status: Some(state), folder: false });
+        }
+        if at.is_some_and(|i| i >= job.operations.iter().filter(|op| op.setup == setup.id).count()) {
+            out.push(stock_row);
         }
     }
     out.push(Row { kind: NodeKind::Programs, depth: 1, name: None, detail: None, status: None, folder: false });
@@ -411,6 +436,13 @@ pub enum Action {
     OpenLibrary,
     EditStock,
     EditOrigin,
+    /// Moves the setup's stock marker below this operation.
+    StockHere,
+    StockStart,
+    StockEnd,
+    StockHidden,
+    StockOpaque,
+    StockTransparent,
 }
 
 impl Action {
@@ -431,6 +463,12 @@ impl Action {
         Action::OpenLibrary,
         Action::EditStock,
         Action::EditOrigin,
+        Action::StockHere,
+        Action::StockStart,
+        Action::StockEnd,
+        Action::StockHidden,
+        Action::StockOpaque,
+        Action::StockTransparent,
     ];
 
     /// The menu entry's stable id (automation handles and the panel's events).
@@ -452,6 +490,12 @@ impl Action {
             Action::OpenLibrary => "open_library",
             Action::EditStock => "edit_stock",
             Action::EditOrigin => "edit_origin",
+            Action::StockHere => "stock_here",
+            Action::StockStart => "stock_start",
+            Action::StockEnd => "stock_end",
+            Action::StockHidden => "stock_hidden",
+            Action::StockOpaque => "stock_opaque",
+            Action::StockTransparent => "stock_transparent",
         }
     }
 
@@ -491,6 +535,7 @@ pub fn menu(kind: NodeKind) -> &'static [MenuEntry] {
         entry(Action::Edit, "manufacture.menu.edit"),
         entry(Action::Generate, "manufacture.menu.generate"),
         entry(Action::Simulate, "manufacture.menu.simulate_to_here"),
+        entry(Action::StockHere, "manufacture.menu.stock_here"),
         entry(Action::Post, "manufacture.menu.post_this"),
         entry(Action::Duplicate, "manufacture.menu.duplicate"),
         entry(Action::Suppress, "manufacture.menu.suppress"),
@@ -499,6 +544,14 @@ pub fn menu(kind: NodeKind) -> &'static [MenuEntry] {
         entry(Action::Delete, "manufacture.menu.delete"),
     ];
     const PROGRAMS: &[MenuEntry] = &[entry(Action::Post, "manufacture.menu.post")];
+    const STOCK: &[MenuEntry] = &[
+        entry(Action::StockOpaque, "manufacture.menu.stock_opaque"),
+        entry(Action::StockTransparent, "manufacture.menu.stock_transparent"),
+        entry(Action::StockHidden, "manufacture.menu.stock_hidden"),
+        entry(Action::StockStart, "manufacture.menu.stock_start"),
+        entry(Action::StockEnd, "manufacture.menu.stock_end"),
+        entry(Action::Simulate, "manufacture.menu.simulate_setup"),
+    ];
     match kind {
         NodeKind::Job => JOB,
         NodeKind::Tools => TOOLS,
@@ -506,6 +559,7 @@ pub fn menu(kind: NodeKind) -> &'static [MenuEntry] {
         NodeKind::Setup(_) => SETUP,
         NodeKind::Operation(_) => OPERATION,
         NodeKind::Programs => PROGRAMS,
+        NodeKind::Stock(_) => STOCK,
     }
 }
 
@@ -514,7 +568,7 @@ pub fn default_action(kind: NodeKind) -> Option<Action> {
     match kind {
         NodeKind::Tools => Some(Action::OpenLibrary),
         NodeKind::Setup(_) | NodeKind::Operation(_) => Some(Action::Edit),
-        NodeKind::Job | NodeKind::Setups | NodeKind::Programs => None,
+        NodeKind::Job | NodeKind::Setups | NodeKind::Programs | NodeKind::Stock(_) => None,
     }
 }
 

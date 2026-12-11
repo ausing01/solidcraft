@@ -349,3 +349,32 @@ fn simulate_refuses_bad_requests() {
     run(&mut s, "manufacture.setup.set", json!({"id": 2, "plane": "XY"}));
     assert!(s.execute("manufacture.simulate", &json!({"setup": 2})).is_err());
 }
+
+#[test]
+fn stock_shows_what_the_operations_up_to_one_leave() {
+    let mut s = Session::default();
+    block_with_pocket_job(&mut s);
+    // Stock 50 × 40 × 13 mm.
+    let full = 50.0 * 40.0 * 13.0;
+    let raw = run(&mut s, "manufacture.stock", json!({"after": 0}));
+    assert_eq!(raw["operations"], json!([]));
+    assert!((raw["volumes"]["left"].as_f64().unwrap_or(0.0) - full).abs() < 1e-6, "{raw}");
+    // After the pocket: 20 × 14 mm cut 7 mm down (the 3 mm above the part's top and 4 mm of
+    // pocket), within the grid's roughness.
+    let cut = run(&mut s, "manufacture.stock", json!({"resolution": 0.5, "surface": 100}));
+    assert_eq!(cut["operations"], json!([1]));
+    let removed = cut["volumes"]["removed"].as_f64().unwrap_or(0.0);
+    assert!((removed - 20.0 * 14.0 * 7.0).abs() < 20.0 * 14.0 * 7.0 * 0.1, "{removed}");
+    assert!(cut["surface"]["z"].as_array().is_some_and(|z| !z.is_empty()));
+    // The same as the simulation removes.
+    let sim = run(&mut s, "manufacture.simulate", json!({"part": false, "resolution": 0.5}));
+    let simulated = sim["volumes"]["removed"].as_f64().unwrap_or(0.0);
+    assert!((removed - simulated).abs() < 1e-3 * full, "{removed} {simulated}");
+    // A suppressed operation cuts nothing.
+    run(&mut s, "manufacture.operation.set", json!({"id": 1, "suppressed": true}));
+    let off = run(&mut s, "manufacture.stock", json!({}));
+    assert_eq!(off["operations"], json!([]));
+    for p in [json!({"after": 9}), json!({"after": "last"}), json!({"resolution": 0.0}), json!({"setup": 7}), json!([])] {
+        assert!(s.execute("manufacture.stock", &p).is_err(), "{p}");
+    }
+}

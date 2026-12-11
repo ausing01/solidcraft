@@ -28,6 +28,11 @@ pub const PANEL_ID: &str = "manufacture-job";
 /// The operation panel's instance id in the shared panel layout.
 pub const OPERATION_PANEL_ID: &str = "manufacture-operation";
 
+/// The job tree's presentation of its rows, apart from the model Browser's (0) and History's (1):
+/// while the Job tab hides the Browser, the Browser ends the row drags of its own presentation
+/// each frame, which cancelled the stock marker's drag.
+const PRESENTATION: u64 = 0x4d46_4a42;
+
 /// The ribbon tab whose workspace this is.
 pub const TAB: &str = "MANUFACTURE";
 
@@ -79,6 +84,8 @@ pub struct ManufactureUi {
     stale: BTreeSet<u32>,
     /// Each operation's setup, as of the Job panel's last frame.
     setup_of: HashMap<u32, u32>,
+    /// The stock model, its markers and look, and the simulation while it plays.
+    pub stock: crate::manufacture_stock::StockState,
 }
 
 /// One toolpath being planned off the window thread.
@@ -116,7 +123,7 @@ pub fn parse_job(reply: &Value) -> Result<Job, String> {
 /// Chord error of curves for toolpaths planned from the tree (mm), as `manufacture.toolpath`.
 const TOLERANCE: f64 = 0.005;
 /// Rapid feed for the time estimate (mm/min), as `manufacture.toolpath`.
-const RAPID_RATE: f64 = 10_000.0;
+pub(crate) const RAPID_RATE: f64 = 10_000.0;
 /// How closely arcs are followed when a toolpath is drawn (mm).
 const DRAW_TOLERANCE: f64 = 0.05;
 /// Most points drawn of one toolpath; a longer path is drawn cut short.
@@ -182,15 +189,24 @@ pub(crate) fn panel_contents(app: &mut SolveApp, ui: &mut egui::Ui) {
     app.manufacture.stale = statuses.iter().filter(|(_, s)| s.dashed()).map(|(id, _)| *id).collect();
     app.manufacture.setup_of = job.operations.iter().map(|op| (op.id, op.setup)).collect();
     let status_of = |op: &Operation| statuses.iter().find(|(id, _)| *id == op.id).map_or(Status::NotGenerated, |(_, s)| s.clone());
-    let rows = tree::rows(&job, &status_of, &app.manufacture.folded);
+    if crate::manufacture_stock::update(app, &job) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    let marker = |setup: u32| Some(crate::manufacture_stock::marker(app, setup));
+    let rows = tree::rows_with_stock(&job, &status_of, &app.manufacture.folded, &marker);
     let selected = app.manufacture.selected;
+    let stock_detail = crate::manufacture_stock::marker_detail(app);
 
     let mut state = std::mem::take(&mut app.manufacture.browser);
-    let output = panel::Browser::new(&mut state, panel::Style::default(), app.session.uid).scroll(true).keyboard(true).show(ui, |out| {
-        for row in &rows {
-            draw_row(out, row, selected == Some(row.kind), &app.manufacture.folded);
-        }
-    });
+    let output = panel::Browser::new(&mut state, panel::Style::default(), app.session.uid)
+        .presentation(PRESENTATION)
+        .scroll(true)
+        .keyboard(true)
+        .show(ui, |out| {
+            for row in &rows {
+                draw_row(out, row, selected == Some(row.kind), &app.manufacture.folded, &stock_detail);
+            }
+        });
     app.manufacture.browser = state;
     for event in output.events {
         handle(app, &job, event);
@@ -205,6 +221,7 @@ fn row_icon(kind: NodeKind) -> &'static str {
         NodeKind::Setup(_) => "origin",
         NodeKind::Operation(_) => "cam",
         NodeKind::Programs => "export",
+        NodeKind::Stock(_) => "box",
     }
 }
 
@@ -214,6 +231,7 @@ fn fixed_label(kind: NodeKind) -> &'static str {
         NodeKind::Tools => "manufacture.tree.tools",
         NodeKind::Setups => "manufacture.tree.setups",
         NodeKind::Programs => "manufacture.tree.programs",
+        NodeKind::Stock(_) => "manufacture.tree.stock",
         NodeKind::Setup(_) | NodeKind::Operation(_) => "",
     }
 }
@@ -222,7 +240,10 @@ fn menu_items(kind: NodeKind) -> Vec<Item> {
     tree::menu(kind).iter().map(|entry| Item::action(entry.action.id(), solidcraft_ui_text::tr_by_id(entry.label_key), "")).collect()
 }
 
-fn draw_row(out: &mut panel::Rows<'_>, row: &tree::Row, selected: bool, folded: &BTreeSet<u32>) {
+/// The drag class of a stock marker row: it drops only before or below its setup's operations.
+const DRAG_STOCK: u32 = 0x5354_4f4b;
+
+fn draw_row(out: &mut panel::Rows<'_>, row: &tree::Row, selected: bool, folded: &BTreeSet<u32>, stock_detail: &str) {
     let key = row.kind.key();
     let label = match &row.name {
         Some(name) => name.clone(),
@@ -244,6 +265,18 @@ fn draw_row(out: &mut panel::Rows<'_>, row: &tree::Row, selected: bool, folded: 
     };
     let kind = row.kind;
     let items = move || menu_items(kind);
+    // The stock marker drags among its own setup's operations; an operation takes it before it
+    // or (dropped onto it) below it.
+    // (A drop on another setup's operation does nothing: see `stock::drop_marker`.)
+    let accept = |d: &panel::Dragged, _zone: panel::Zone| {
+        d.class == DRAG_STOCK && d.ids.iter().all(|id| matches!(NodeKind::from_node_id(*id), Some(NodeKind::Stock(_))))
+    };
+    let (drag, drops) = match kind {
+        NodeKind::Stock(_) => (Some(DRAG_STOCK), panel::Drops::default()),
+        NodeKind::Operation(_) => (None, panel::Drops { before: true, into: true }),
+        _ => (None, panel::Drops::default()),
+    };
+    let detail = if matches!(kind, NodeKind::Stock(_)) { stock_detail } else { row.detail.as_deref().unwrap_or("") };
     out.row(panel::Node {
         id: row.kind.node_id(),
         key: &key,
@@ -258,11 +291,14 @@ fn draw_row(out: &mut panel::Rows<'_>, row: &tree::Row, selected: bool, folded: 
             tip: tip.as_deref(),
             badges,
             status: mark,
-            secondary: row.detail.as_deref().unwrap_or(""),
+            secondary: detail,
             ..Default::default()
         },
         select: Selectable::No,
         menu: NodeMenu::Items(&items),
+        drag,
+        drops,
+        accept: matches!(kind, NodeKind::Operation(_)).then_some(&accept as &dyn Fn(&panel::Dragged, panel::Zone) -> bool),
         ..Default::default()
     });
 }
@@ -292,6 +328,18 @@ fn handle(app: &mut SolveApp, job: &Job, event: panel::Event) {
                 act(app, job, kind, action);
             }
         }
+        panel::Event::Move { ids, target, zone, .. } => {
+            if let Some(NodeKind::Operation(op)) = NodeKind::from_node_id(target) {
+                for id in ids {
+                    if let Some(NodeKind::Stock(setup)) = NodeKind::from_node_id(id)
+                        && let Some(at) = solidcraft_manufacture_view::stock::drop_marker(job, setup, op, zone == panel::Zone::Into)
+                    {
+                        app.manufacture.stock.markers.insert(setup, at);
+                        app.manufacture.selected = Some(NodeKind::Stock(setup));
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -306,6 +354,13 @@ pub fn start(app: &mut SolveApp, id: &str) -> bool {
         "manufacture.operation.set" => Action::NewOperation,
         "manufacture.simulate" => Action::Simulate,
         "manufacture.post" => Action::Post,
+        "manufacture.stock" => {
+            let stock = &mut app.manufacture.stock;
+            stock.look = stock.look.next();
+            let look = solidcraft_ui_text::tr_by_id(stock.look.label_key()).to_owned();
+            app.set_localized_status(crate::tr!(app, "manufacture.stock.now", look = &look), false);
+            return true;
+        }
         _ => return false,
     };
     let job = match job(app) {
@@ -330,7 +385,7 @@ pub fn start(app: &mut SolveApp, id: &str) -> bool {
             }
         },
         // Simulating runs one setup: the selected one, or the selected operation's.
-        (Action::Simulate, Some(NodeKind::Setup(id))) => NodeKind::Setup(id),
+        (Action::Simulate, Some(NodeKind::Setup(id) | NodeKind::Stock(id))) => NodeKind::Setup(id),
         (Action::Simulate, Some(NodeKind::Operation(op))) => job.operation(op).map_or(NodeKind::Job, |op| NodeKind::Setup(op.setup)),
         _ => NodeKind::Job,
     };
@@ -402,8 +457,8 @@ pub fn act(app: &mut SolveApp, job: &Job, kind: NodeKind, action: Action) {
             let _ = id;
             Ok(())
         }
-        (Action::Simulate, NodeKind::Setup(setup)) => {
-            crate::manufacture_output::open_simulate(app, job, Some(setup), None);
+        (Action::Simulate, NodeKind::Setup(setup) | NodeKind::Stock(setup)) => {
+            crate::manufacture_stock::start_sim(app, job, setup, None);
             Ok(())
         }
         // An operation's menu: its setup's operations up to and including it.
@@ -413,11 +468,48 @@ pub fn act(app: &mut SolveApp, job: &Job, kind: NodeKind, action: Action) {
             if let Some(at) = ops.iter().position(|o| *o == id) {
                 ops.truncate(at + 1);
             }
-            crate::manufacture_output::open_simulate(app, job, setup, Some(ops));
+            if let Some(setup) = setup {
+                crate::manufacture_stock::start_sim(app, job, setup, Some(ops));
+            }
             Ok(())
         }
         (Action::Simulate, _) => {
-            crate::manufacture_output::open_simulate(app, job, None, None);
+            if let Some(setup) = job.setups.first() {
+                crate::manufacture_stock::start_sim(app, job, setup.id, None);
+            } else {
+                app.set_status(crate::tr!(app, "manufacture.needs_setup").to_string(), true);
+            }
+            Ok(())
+        }
+        (Action::StockHere, NodeKind::Operation(id)) => {
+            if let Some(op) = job.operation(id)
+                && let Some(at) = solidcraft_manufacture_view::stock::drop_marker(job, op.setup, id, true)
+            {
+                app.manufacture.stock.markers.insert(op.setup, at);
+                if app.manufacture.stock.look == crate::manufacture_stock::StockLook::Hidden {
+                    app.manufacture.stock.look = crate::manufacture_stock::StockLook::Transparent;
+                }
+            }
+            Ok(())
+        }
+        (Action::StockStart, NodeKind::Stock(setup)) => {
+            app.manufacture.stock.markers.insert(setup, crate::manufacture_stock::StockAt::Start);
+            Ok(())
+        }
+        (Action::StockEnd, NodeKind::Stock(setup)) => {
+            app.manufacture.stock.markers.insert(setup, crate::manufacture_stock::StockAt::End);
+            Ok(())
+        }
+        (Action::StockHidden, _) => {
+            app.manufacture.stock.look = crate::manufacture_stock::StockLook::Hidden;
+            Ok(())
+        }
+        (Action::StockOpaque, _) => {
+            app.manufacture.stock.look = crate::manufacture_stock::StockLook::Opaque;
+            Ok(())
+        }
+        (Action::StockTransparent, _) => {
+            app.manufacture.stock.look = crate::manufacture_stock::StockLook::Transparent;
             Ok(())
         }
         (Action::Post, NodeKind::Operation(id)) => {
@@ -575,6 +667,9 @@ fn shown(ui: &ManufactureUi, op: u32) -> bool {
 /// accent colour, rapids thin and dim, and an out-of-date path dashed until it is generated again.
 pub(crate) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
     if !active(app) {
+        return;
+    }
+    if crate::manufacture_stock::paint_sim(app, painter, proj) {
         return;
     }
     let t = solidcraft_theme::Tokens::get();

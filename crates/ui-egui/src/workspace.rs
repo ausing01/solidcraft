@@ -1082,7 +1082,7 @@ pub const SECTIONS: &[Section] = &[
     // menus (docs/manufacture.md).
     Section { tab: "MANUFACTURE", panel: "SETUP", promoted: 1, ids: &["manufacture.setup.set"] },
     Section { tab: "MANUFACTURE", panel: "OPERATIONS", promoted: 2, ids: &["manufacture.operation.set", "manufacture.tool.set"] },
-    Section { tab: "MANUFACTURE", panel: "TOOLPATH", promoted: 2, ids: &["manufacture.toolpath", "manufacture.simulate"] },
+    Section { tab: "MANUFACTURE", panel: "TOOLPATH", promoted: 3, ids: &["manufacture.toolpath", "manufacture.simulate", "manufacture.stock"] },
     Section { tab: "MANUFACTURE", panel: "OUTPUT", promoted: 1, ids: &["manufacture.post"] },
 ];
 

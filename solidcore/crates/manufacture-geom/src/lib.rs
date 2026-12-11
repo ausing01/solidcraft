@@ -13,6 +13,8 @@
 //! - [`check`]: the safety rules every toolpath is held to before it is returned.
 //! - [`readback`]: a written program, read back, held against the toolpaths it came from.
 //! - [`sim`]: material removal on a height map, with gouge, shank, rapid and floor checks.
+//! - [`stock`]: the in-process stock after each operation, and the stock and tool as
+//!   triangles for drawing.
 //! - [`frame`] and [`tool`]: work coordinates, the stock box and cutting tools.
 //!
 //! Nothing here panics on hostile input: sizes and work are capped and every number is checked.
@@ -29,6 +31,7 @@ pub mod piece;
 pub mod plan;
 pub mod readback;
 pub mod sim;
+pub mod stock;
 pub mod tool;
 
 pub use check::{Heights, verify};
@@ -45,6 +48,7 @@ pub use sim::{
     Collision, CollisionKind, Grid, Part, RunOp, RunSeg, Runner, SimOp, SimOptions, Simulation,
     Surface, Volumes, simulate,
 };
+pub use stock::{Tris, height_mesh, stock_after_operations, tool_mesh};
 pub use tool::{Cutting, Tool, ToolKind};
 
 #[cfg(test)]
