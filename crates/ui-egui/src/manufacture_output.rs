@@ -151,14 +151,11 @@ fn post_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
             let mut params = params;
             params["path"] = json!(path);
             params["overwrite"] = json!(true);
-            match app.run("manufacture.post", params) {
-                Ok(reply) => {
-                    let written = reply["path"].as_str().unwrap_or(&path).to_owned();
-                    let name = std::path::Path::new(&written).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(written);
-                    app.set_localized_status(crate::tr!(app, "manufacture.post.saved", name = &name), false);
-                }
-                // `app.run` has reported it.
-                Err(_) => {}
+            // On an error `app.run` has reported it.
+            if let Ok(reply) = app.run("manufacture.post", params) {
+                let written = reply["path"].as_str().unwrap_or(&path).to_owned();
+                let name = std::path::Path::new(&written).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(written);
+                app.set_localized_status(crate::tr!(app, "manufacture.post.saved", name = &name), false);
             }
         });
     }
