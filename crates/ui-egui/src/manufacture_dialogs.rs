@@ -78,7 +78,10 @@ fn library(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
         ui_kit::checkbox(ui, solidcraft_ui_text::tr_by_id("manufacture.library.used_only"), &mut lib.used_only);
         let kind = lib.kind.checked_sub(1).and_then(|i| ToolKind::ALL.get(i).copied());
         let tools = filter_tools(job, &lib.query, kind, lib.used_only);
-        egui::ScrollArea::vertical().max_height(ui_kit::row_height() * 10.0).show(ui, |ui| {
+        egui::ScrollArea::both().max_height(ui_kit::row_height() * 10.0).show(ui, |ui| {
+            // Cells keep their whole text (names, kinds and headings are short); a wide table
+            // scrolls sideways instead of eliding the tool names.
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             egui::Grid::new("sc_manufacture_library_table").striped(true).num_columns(6).show(ui, |ui| {
                 for key in [
                     "manufacture.library.number",
@@ -88,7 +91,7 @@ fn library(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
                     "manufacture.library.flutes",
                     "manufacture.library.used_by",
                 ] {
-                    ui_kit::text(ui, solidcraft_ui_text::tr_by_id(key), ui_kit::Text::Note(key));
+                    ui.label(egui::RichText::new(solidcraft_ui_text::tr_by_id(key)).weak());
                 }
                 ui.end_row();
                 for tool in tools {
@@ -99,10 +102,10 @@ fn library(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
                     if ui.selectable_label(selected, &tool.name).clicked() {
                         lib.editing = Some(ToolForm::of(tool));
                     }
-                    ui_kit::text(ui, solidcraft_ui_text::tr_by_id(kind_label(tool.kind)), ui_kit::Text::Cell);
-                    ui_kit::text(ui, &format!("\u{2300}{}", trim_number(tool.diameter)), ui_kit::Text::Cell);
-                    ui_kit::text(ui, &tool.flutes.to_string(), ui_kit::Text::Cell);
-                    ui_kit::text(ui, &used_by(job, tool.id).join(", "), ui_kit::Text::Cell);
+                    ui.label(solidcraft_ui_text::tr_by_id(kind_label(tool.kind)));
+                    ui.label(format!("\u{2300}{}", trim_number(tool.diameter)));
+                    ui.label(tool.flutes.to_string());
+                    ui.label(used_by(job, tool.id).join(", "));
                     ui.end_row();
                 }
             });
