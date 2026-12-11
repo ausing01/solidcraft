@@ -2,7 +2,7 @@
 //!
 //! Text lines: `FORMAT` names the columns (separated by whitespace), each `DATA` line holds the
 //! values separated by `|` in that order, `#` lines are comments. Only the file name gives the
-//! units (`IMPERIAL_…` inches, `METRIC_…` mm). `LIBRF` is `Maker_EDP`.
+//! units (`IMPERIAL_…` inches, `METRIC_…` mm). `LIBRF` is `Maker_EDP`; `DESCR` is the description.
 
 use std::collections::BTreeSet;
 
@@ -85,15 +85,13 @@ fn keyword<'a>(line: &'a str, word: &str) -> Option<&'a str> {
     }
 }
 
-/// Columns that may hold the description line.
-const DESCRIPTION_COLUMNS: [&str; 5] = ["DES", "DESC", "DESCRIPTION", "DESCR", "TEXT"];
-
 struct Row<'a> {
     cols: &'a [String],
     values: &'a [&'a str],
 }
 
 impl Row<'_> {
+    /// A column by its whole name (`DESCR`, never `MATDES` or `HLDDES`).
     fn text(&self, col: &str) -> &str {
         self.cols.iter().position(|c| c == col).and_then(|i| self.values.get(i)).copied().unwrap_or("")
     }
@@ -107,7 +105,8 @@ fn tool(row: &Row, maker: &str, edp: &str, units: Units, group: &str) -> Result<
     let s = units.scale();
     let len = |col: &str| -> Result<Option<f64>, String> { Ok(given(row.num(col)?).map(|v| v * s)) };
     // The description's column name varies; the first of these the file has is it.
-    let description = DESCRIPTION_COLUMNS.iter().map(|c| row.text(c)).find(|t| !t.is_empty()).unwrap_or("").to_string();
+    // An empty DESCR is normal (whole files leave it blank): no coating, nothing to fill from it.
+    let description = row.text("DESCR").to_string();
     let desc = Description::read(&description);
     let corner = len("COR1")?;
     let taper = given(row.num("TAPA")?);

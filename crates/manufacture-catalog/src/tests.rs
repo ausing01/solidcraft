@@ -247,18 +247,18 @@ fn fusion_refuses_what_is_not_a_library() {
     assert!(read_fusion(&deep, "").is_err());
 }
 
-const NX_FORMAT: &str = "FORMAT LIBRF ST DES DIA FN FLEN HEI RD COR1 TAPA TSDIA TSLEN HA BRAD LCOR UCOR WRANG CHAMFERLEN RAMP\n";
+const NX_FORMAT: &str = "FORMAT LIBRF ST MATDES DESCR DIA FN FLEN HEI RD COR1 TAPA TSDIA TSLEN HA BRAD LCOR UCOR WRANG CHAMFERLEN RAMP\n";
 
 #[test]
 fn nx_reads_rows_units_and_repeats() {
     let mut s = String::from("# a comment\n");
     s += NX_FORMAT;
-    s += "DATA | Helical_02015 | 1 | 0.1250 DIA X 0.500 REACH, 45° HELIX, ZPLUS COATED | 0.125 | 3 | 0.25 | 0.5 | 0.118 | 0 | 0 | 0.125 | 2.5 | 45 | | | | | | 99\n";
-    s += "DATA | Helical_86269 | 94 | OVAL MULTI-AXIS | 0.25 | 4 | | 0.75 | 0 | 0.125 | 0 | 0.25 | 2.25 | 30 | 5.0 | 0.15625 | 0.2 | 10 | |\n";
-    s += "DATA | Helical_06018 | 5 | 90 DEG INCLUDED X 0.015\" TIP DIA CHAMFER MILL | 0.125 | 2 | 0.2 | 0.5 | 0 | 0 | 45 | 0.125 | 1.5 | | | | | | |\n";
-    s += "DATA | Helical_HS-401335 | 3 | BALL | 0.125 | 2 | 0.25 | 0.5 | 0 | 0.0625 | 0 | 0.125 | 1.5 | | | | | | |\n";
-    s += "DATA | Helical_HS-401335 | 96 | LENS MULTI-AXIS | 0.125 | 2 | 0.25 | 0.5 | 0 | 0.0625 | 0 | 0.125 | 1.5 | | | | | | |\n";
-    s += "DATA | NoUnderscore | 1 | X | 1 | 2 | 1 | 1 | | | | | | | | | | | |\n";
+    s += "DATA | Helical_02015 | 1 | Carbide | 0.1250 DIA X 0.500 REACH, 45° HELIX, ZPLUS COATED | 0.125 | 3 | 0.25 | 0.5 | 0.118 | 0 | 0 | 0.125 | 2.5 | 45 | | | | | | 99\n";
+    s += "DATA | Helical_86269 | 94 | Carbide | OVAL MULTI-AXIS | 0.25 | 4 | | 0.75 | 0 | 0.125 | 0 | 0.25 | 2.25 | 30 | 5.0 | 0.15625 | 0.2 | 10 | |\n";
+    s += "DATA | Helical_06018 | 5 | Carbide | 90 DEG INCLUDED X 0.015\" TIP DIA CHAMFER MILL | 0.125 | 2 | 0.2 | 0.5 | 0 | 0 | 45 | 0.125 | 1.5 | | | | | | |\n";
+    s += "DATA | Helical_HS-401335 | 3 | Carbide | BALL | 0.125 | 2 | 0.25 | 0.5 | 0 | 0.0625 | 0 | 0.125 | 1.5 | | | | | | |\n";
+    s += "DATA | Helical_HS-401335 | 96 | Carbide | LENS MULTI-AXIS | 0.125 | 2 | 0.25 | 0.5 | 0 | 0.0625 | 0 | 0.125 | 1.5 | | | | | | |\n";
+    s += "DATA | NoUnderscore | 1 | Carbide | X | 1 | 2 | 1 | 1 | | | | | | | | | | | |\n";
     let read = read_nx(&s, "/libs/IMPERIAL_Helical_EndMills.dat", "End mills").unwrap();
     assert_eq!(read.items.len(), 4, "{:?}", read.skipped);
     assert_eq!(read.skipped.len(), 2);
@@ -291,10 +291,16 @@ fn nx_reads_rows_units_and_repeats() {
 fn nx_refuses_data_before_format_and_unknown_units() {
     assert!(read_nx("DATA | Helical_1 | 1\n", "METRIC_x.dat", "").is_err());
     assert!(read_nx(NX_FORMAT, "Helical.dat", "").is_err());
-    let metric = format!("{NX_FORMAT}DATA | Helical_1 | 1 | SQUARE | 6 | 3 | 12 | 20 | | | | 6 | 30 | | | | | | |\n");
+    let metric = format!("{NX_FORMAT}DATA | Helical_1 | 1 | Carbide | SQUARE | 6 | 3 | 12 | 20 | | | | 6 | 30 | | | | | | |\n");
     let read = read_nx(&metric, "METRIC_Helical.dat", "").unwrap();
     let t = read.items.first().unwrap();
+    assert_eq!(t.description, "SQUARE"); // DESCR, not MATDES
     assert_eq!(t.units, Units::Mm);
+    // A blank DESCR is normal: the tool reads, with no coating.
+    let blank = format!("{NX_FORMAT}DATA | Helical_2 | 3 | Carbide | | 6 | 3 | 12 | 20 | | | | 6 | 30 | | | | | | |\n");
+    let read = read_nx(&blank, "METRIC_BALL_MILL_NON_INDEXABLE.dat", "").unwrap();
+    assert_eq!(read.items.len(), 1, "{:?}", read.skipped);
+    assert_eq!(read.items.first().unwrap().coating, None);
     assert!(close(Some(t.diameter), 6.0));
     assert!(close(t.overall_length, 50.0));
 }
@@ -393,8 +399,8 @@ fn merge_ranks_fills_records_and_ignores_order() {
 #[test]
 fn merge_records_repeats_without_letting_them_fill() {
     let mut s = String::from(NX_FORMAT);
-    s += "DATA | Helical_1 | 3 | BALL | 0.125 | 2 | 0.25 | 0.5 | | | | | | | | | | | |\n";
-    s += "DATA | Helical_1 | 96 | LENS MULTI-AXIS | 0.125 | 2 | 0.25 | 0.5 | | | | 0.125 | 1.5 | | | | | | |\n";
+    s += "DATA | Helical_1 | 3 | Carbide | BALL | 0.125 | 2 | 0.25 | 0.5 | | | | | | | | | | | |\n";
+    s += "DATA | Helical_1 | 96 | Carbide | LENS MULTI-AXIS | 0.125 | 2 | 0.25 | 0.5 | | | | 0.125 | 1.5 | | | | | | |\n";
     let mut c = Catalogue::new();
     c.add(read_nx(&s, "IMPERIAL_h.dat", "").unwrap()).unwrap();
     let built = c.build();
@@ -477,7 +483,7 @@ fn hostile_text_never_panics() {
         etl_necked(),
         gdml(&[OUTLINE]),
         fusion_doc(r#"{"type": "flat end mill", "product-id": "1", "unit": "inches", "geometry": {"DC": 1e308, "NOF": 2.5}}"#),
-        format!("{NX_FORMAT}DATA | Helical_1 | 1 | 1e999 | -5 | 99 |\n"),
+        format!("{NX_FORMAT}DATA | Helical_1 | 1 | Carbide | 1e999 | -5 | 99 |\n"),
     ];
     let junk = ['\u{0}', ';', '|', '<', '>', '"', '&', '{', '}', '[', ']', ':', '\n', 'é', '9', '-'];
     for s in &samples {
