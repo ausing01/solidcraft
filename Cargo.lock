@@ -7036,6 +7036,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "solidcraft-manufacture-catalog"
+version = "0.60.0"
+
+[[package]]
 name = "solidcraft-manufacture-model"
 version = "0.60.0"
 dependencies = [
