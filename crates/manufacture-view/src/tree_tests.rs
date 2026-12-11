@@ -244,3 +244,27 @@ fn node_ids_round_trip_and_never_collide() {
     assert_eq!(NodeKind::from_node_id(0), None);
     assert_eq!(NodeKind::from_node_id(9 << 32), None);
 }
+
+#[test]
+fn the_stock_marker_stands_among_its_setups_operations() {
+    use crate::stock::StockAt;
+    let job = job();
+    let none = BTreeSet::new();
+    let at_end = rows_with_stock(&job, &|_| Status::UpToDate, &none, &|s| (s == 1).then_some(StockAt::End));
+    assert_eq!(
+        kinds(&at_end)[3..7],
+        [NodeKind::Setup(1), NodeKind::Operation(1), NodeKind::Operation(3), NodeKind::Stock(1)],
+        "at the end, after the setup's last operation"
+    );
+    let after_first = rows_with_stock(&job, &|_| Status::UpToDate, &none, &|_| Some(StockAt::After(1)));
+    assert_eq!(kinds(&after_first)[3..7], [NodeKind::Setup(1), NodeKind::Operation(1), NodeKind::Stock(1), NodeKind::Operation(3)]);
+    let start = rows_with_stock(&job, &|_| Status::UpToDate, &none, &|_| Some(StockAt::Start));
+    assert_eq!(kinds(&start)[3..5], [NodeKind::Setup(1), NodeKind::Stock(1)]);
+    assert!(kinds(&start).contains(&NodeKind::Stock(2)), "every setup has its own marker");
+    for kind in [NodeKind::Stock(1), NodeKind::Stock(u32::MAX)] {
+        assert_eq!(NodeKind::from_node_id(kind.node_id()), Some(kind));
+    }
+    assert_eq!(NodeKind::Stock(2).key(), "stock:2");
+    assert!(menu(NodeKind::Stock(1)).iter().any(|e| e.action == Action::StockTransparent));
+    assert!(menu(NodeKind::Operation(1)).iter().any(|e| e.action == Action::StockHere));
+}

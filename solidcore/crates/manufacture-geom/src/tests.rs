@@ -1829,3 +1829,124 @@ fn the_ir_round_trips_through_json() {
     );
     assert_eq!(IR_VERSION, 1);
 }
+
+#[test]
+fn an_uncut_stock_mesh_is_its_box() {
+    // 60 × 40 × 10 on 1 mm cells: each row's top is one run, so 40 tops and 40 floors (two
+    // triangles each), and one merged wall per side: 2·40 + 2·40 + 4·2 = 168 triangles.
+    let stock = stock_box();
+    let grid = Grid::new(&stock, 1.0).unwrap();
+    let heights = vec![0.0f32; grid.cells()];
+    let mesh = height_mesh(&grid, &heights, -10.0).unwrap();
+    assert_eq!(mesh.len(), 168);
+    close(mesh.volume(), 60.0 * 40.0 * 10.0, 1e-6);
+    for n in &mesh.normals {
+        close(n.len(), 1.0, 1e-12);
+    }
+}
+
+#[test]
+fn a_stock_mesh_holds_the_volume_left_and_skips_cut_through_cells() {
+    // A step: the left half cut 4 mm down, one cell cut through to the floor. The volume is
+    // the sum of each column's height above the floor, cell area 1 mm².
+    let stock = stock_box();
+    let grid = Grid::new(&stock, 1.0).unwrap();
+    let mut heights = vec![0.0f32; grid.cells()];
+    for iy in 0..grid.ny {
+        for ix in 0..grid.nx / 2 {
+            heights[iy * grid.nx + ix] = -4.0;
+        }
+    }
+    heights[5 * grid.nx + 40] = -10.0;
+    let want: f64 = heights.iter().map(|h| f64::from(*h) + 10.0).sum();
+    let mesh = height_mesh(&grid, &heights, -10.0).unwrap();
+    close(mesh.volume(), want, 1e-6);
+    close(want, 30.0 * 40.0 * 6.0 + 30.0 * 40.0 * 10.0 - 10.0, 1e-9);
+    assert!(height_mesh(&grid, &heights[1..], -10.0).is_err());
+    heights[0] = f32::NAN;
+    assert!(height_mesh(&grid, &heights, -10.0).is_err());
+}
+
+#[test]
+fn the_stock_after_each_operation_only_loses_material() {
+    // Two pockets of the same outline, 2 mm then 4 mm deep: the first leaves more stock than
+    // the second, and the last entry is what a whole run leaves.
+    let t = tool(6.0);
+    let (shallow, deep) = (
+        pocket_path(-2.0, entry(EntryMode::Plunge, 3.0, 4.0, 0.0)),
+        pocket_path(-4.0, entry(EntryMode::Plunge, 3.0, 4.0, 0.0)),
+    );
+    let ops = [
+        SimOp {
+            operation: 1,
+            tool: &t,
+            toolpath: &shallow,
+        },
+        SimOp {
+            operation: 2,
+            tool: &t,
+            toolpath: &deep,
+        },
+    ];
+    let (grid, after) = stock_after_operations(&stock_box(), &ops, 0.5, 10.0).unwrap();
+    assert_eq!(after.len(), 2);
+    let left = |h: &[f32]| height_mesh(&grid, h, -10.0).unwrap().volume();
+    let (v1, v2) = (left(&after[0]), left(&after[1]));
+    assert!(v1 < 60.0 * 40.0 * 10.0 && v2 < v1, "{v1} {v2}");
+    for (a, b) in after[0].iter().zip(&after[1]) {
+        assert!(b <= a);
+    }
+    let mut run = Runner::new(&stock_box(), &ops, 0.5, 10.0, 0.0).unwrap();
+    run.advance(run.total());
+    assert_eq!(run.heights(), after[1].as_slice());
+}
+
+#[test]
+fn a_limited_advance_catches_up_in_parts() {
+    let t = tool(6.0);
+    let path = pocket_path(-4.0, entry(EntryMode::Plunge, 3.0, 4.0, 0.0));
+    let ops = [SimOp {
+        operation: 1,
+        tool: &t,
+        toolpath: &path,
+    }];
+    let mut whole = Runner::new(&stock_box(), &ops, 0.5, 10.0, 0.0).unwrap();
+    whole.advance(whole.total());
+    let mut parts = Runner::new(&stock_box(), &ops, 0.5, 10.0, 0.0).unwrap();
+    let mut calls = 0;
+    while !parts.advance_limited(parts.total(), 2000.0) {
+        calls += 1;
+        assert!(calls < 100_000);
+    }
+    assert!(calls > 1);
+    assert_eq!(parts.heights(), whole.heights());
+    assert_eq!(parts.operation_end(0), parts.total());
+}
+
+#[test]
+fn a_tool_mesh_is_closed_with_the_volume_of_its_turned_profile() {
+    // A flat 6 mm mill drawn with 3 diameters of flutes and 2.5 of shank: a prism over a
+    // regular 32-gon, area n/2·r²·sin(2π/n), 33 mm tall.
+    let t = tool(6.0);
+    let n = 32.0;
+    let mesh = tool_mesh(&t, 32).unwrap();
+    let area = n / 2.0 * 9.0 * (2.0 * PI / n).sin();
+    close(mesh.volume(), area * 33.0, 1e-6);
+    // A ball mill loses the material under its tip: less volume, still positive.
+    let ball = Tool {
+        kind: ToolKind::BallEndMill,
+        ..tool(6.0)
+    };
+    let v = tool_mesh(&ball, 32).unwrap().volume();
+    assert!(v > 0.0 && v < area * 33.0, "{v}");
+    assert!(
+        tool_mesh(
+            &Tool {
+                diameter: f64::NAN,
+                ..tool(6.0)
+            },
+            32
+        )
+        .is_err()
+    );
+}

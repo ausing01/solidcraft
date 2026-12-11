@@ -428,3 +428,42 @@ pub struct SimulateResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,
 }
+
+/// The in-process stock: a setup's stock as its operations leave it, up to and including one. Does not change the design.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct StockParams {
+    /// The setup. Default: the first.
+    #[serde(default)]
+    pub setup: Option<u32>,
+    /// The stock after this operation (of the setup). Default: after the last; 0: the raw stock.
+    #[serde(default)]
+    pub after: Option<u32>,
+    /// Cell size (mm, 0.01 to 100). Default: 1.
+    #[serde(default)]
+    pub resolution: Option<f64>,
+    /// Most cells of the stock's surface to return for drawing (at most 250000). Default: none.
+    #[serde(default)]
+    pub surface: Option<u64>,
+}
+
+/// The in-process stock.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct StockResult {
+    /// The setup.
+    pub setup: u32,
+    /// The operations that cut it, in order (suppressed ones left out).
+    pub operations: Vec<u32>,
+    /// The height map's size and cell.
+    pub grid: Value,
+    /// `{stock, left, removed}` (mm³).
+    pub volumes: Value,
+    /// The triangles that draw it (a closed surface).
+    pub triangles: usize,
+    /// The stock's surface for drawing, with `surface`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<Value>,
+    /// In the warn parameter-check mode: what the call's parameters got wrong.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub param_warnings: Vec<String>,
+}

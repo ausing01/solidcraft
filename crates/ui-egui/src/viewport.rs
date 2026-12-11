@@ -9229,6 +9229,8 @@ fn highlight_key_with_projection_and_scene(app: &SolveApp, model_key: u64, route
     crate::prefs::origin_plane_scale(&app.preferences).to_bits().hash(&mut h);
     // A typed dimension value hides the hovered profile (see `build_highlight`).
     crate::dim_view::preview_solve(app).is_some().hash(&mut h);
+    // The Manufacture stock model and the simulation's stock and tool.
+    crate::manufacture_stock::scene_key(app).hash(&mut h);
     // A construction plane's handle being dragged: its quad is drawn at the live size.
     crate::plane_resize::live_key().hash(&mut h);
     for p in preview_points(app) {
@@ -10778,6 +10780,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         sc.lit_instanced_hidden = lit_instanced_hidden;
         sc.planned = planned;
     }
+    crate::manufacture_stock::draw(app, &mut sc);
 
     if solidcraft_engine::geom::env::var_os("PROFILE_FRAMES").is_some() {
         let in_blocks = |f: fn(&crate::gpu::SceneBlock) -> usize| sc.blocks.iter().map(f).sum::<usize>();
@@ -12617,6 +12620,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::select_other::show_area_chips(app, ui.ctx());
     crate::preview::paint_sketches(app, &painter, &proj);
     crate::manufacture_ui::paint(app, &painter, &proj);
+    crate::manufacture_stock::player(app, ui.ctx(), &proj);
     crate::ref_images::show(app, ui, &painter, &proj);
     crate::browser_canvas::paint_marks(app, &painter, &proj);
     crate::point_clouds::show(app, &painter, &proj);

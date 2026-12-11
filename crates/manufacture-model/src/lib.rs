@@ -12,6 +12,9 @@ mod work_offset;
 
 pub use job::{Direction, DrillPoints, Entry, EntryMode, Job, OpKind, Operation, Setup, Side, Source};
 pub use manufacture_geom::{Cutting, GeomError as ManufactureError, Plan, Result, Stock, Tool, ToolKind};
+/// The stock removal the Manufacture workspace draws: a run to watch, the stock after each
+/// operation, and the stock and tool as triangles.
+pub use manufacture_geom::{Grid, RunSeg, Runner, SimOp, Tris, height_mesh, stock_after_operations, tool_mesh};
 pub use plan::{DEFAULT_TOLERANCE, Geometry, circle_sites, levels, plan, region_to_work};
 pub use work_offset::WorkOffset;
 
