@@ -10066,6 +10066,9 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         sc.hover_instanced = cached.hover_instanced;
         sc.hover_body = cached.hover_body;
         sc.selected_instanced = cached.selected_instanced;
+        // The Manufacture stock and tool change apart from the cached feedback, so they are drawn
+        // on every build, in the cached palette.
+        crate::manufacture_stock::draw(app, &mut sc);
         return sc;
     }
     let mut feedback = GpuScene { palette: std::sync::Arc::new((*sc.palette).clone()), ..Default::default() };

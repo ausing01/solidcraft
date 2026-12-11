@@ -21,9 +21,9 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use solidcraft_manufacture_model::{Grid, Job, Plan, Runner, SimOp, Setup, Stock, Tool, Tris};
-pub use solidcraft_manufacture_view::stock::{StockAt, StockLook};
+use solidcraft_manufacture_model::{Grid, Job, Plan, Runner, Setup, SimOp, Stock, Tool, Tris};
 use solidcraft_manufacture_view::stock::{self as logic, Player};
+pub use solidcraft_manufacture_view::stock::{StockAt, StockLook};
 
 use crate::SolveApp;
 use crate::manufacture_tree::NodeKind;
@@ -131,7 +131,8 @@ pub fn marker(app: &SolveApp, setup: u32) -> StockAt {
 
 /// Keeps the stock model up to date for the job: starts a run when the toolpaths of the shown
 /// setup changed, takes up a finished one and builds the mesh the marker asks for. Called each
-/// frame the Job panel is drawn. True while a run is under way.
+/// frame the Job panel is drawn. True while a run is under way or the stock drawn changed (the
+/// viewport, drawn before the panel, takes it up next frame).
 pub fn update(app: &mut SolveApp, job: &Job) -> bool {
     take_up(app);
     if app.manufacture.stock.look == StockLook::Hidden || app.manufacture.stock.sim.is_some() {
@@ -165,18 +166,29 @@ pub fn update(app: &mut SolveApp, job: &Job) -> bool {
         let plans: Vec<(u32, Arc<Plan>)> = ops.iter().map(|(id, _, p)| (*id, p.clone())).collect();
         let job_setup = setup.clone();
         let work = move || -> Result<StockRun, String> {
-            let sim_ops: Vec<SimOp> = plans.iter().zip(&tools).map(|((id, plan), tool)| SimOp { operation: *id, tool, toolpath: &plan.toolpath }).collect();
-            let (grid, after) = solidcraft_manufacture_model::stock_after_operations(&stock, &sim_ops, cell, job_setup.clearance).map_err(|e| e.to_string())?;
-            Ok(StockRun { key, setup: job_setup, grid, floor: stock.min[2], top: stock.max[2], ops: plans.iter().map(|(id, _)| *id).collect(), after })
+            let sim_ops: Vec<SimOp> =
+                plans.iter().zip(&tools).map(|((id, plan), tool)| SimOp { operation: *id, tool, toolpath: &plan.toolpath }).collect();
+            let (grid, after) =
+                solidcraft_manufacture_model::stock_after_operations(&stock, &sim_ops, cell, job_setup.clearance).map_err(|e| e.to_string())?;
+            Ok(StockRun {
+                key,
+                setup: job_setup,
+                grid,
+                floor: stock.min[2],
+                top: stock.max[2],
+                ops: plans.iter().map(|(id, _)| *id).collect(),
+                after,
+            })
         };
         match spawn(work) {
             Ok(rx) => state.pending = Some((key, rx)),
-            Err(result) => finish(state, key, result),
+            Err(result) => finish(state, key, *result),
         }
     }
     // The mesh for the marker.
     let marker = marker(app, setup_id);
     let state = &mut app.manufacture.stock;
+    let before = state.drawn.as_ref().map(|(k, _)| *k);
     if let Some(run) = state.run.as_ref().filter(|r| r.setup.id == setup_id) {
         let cut = logic::cut_by(job, setup_id, marker);
         let index = run.ops.iter().rposition(|id| cut.contains(id));
@@ -199,7 +211,8 @@ pub fn update(app: &mut SolveApp, job: &Job) -> bool {
     } else {
         state.drawn = None;
     }
-    app.manufacture.stock.pending.is_some()
+    let changed = state.drawn.as_ref().map(|(k, _)| *k) != before;
+    state.pending.is_some() || changed
 }
 
 fn finish(state: &mut StockState, key: u64, result: Result<StockRun, String>) {
@@ -223,7 +236,9 @@ fn take_up(app: &mut SolveApp) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spawn(work: impl FnOnce() -> Result<StockRun, String> + Send + 'static) -> Result<Receiver<Result<StockRun, String>>, Result<StockRun, String>> {
+fn spawn(
+    work: impl FnOnce() -> Result<StockRun, String> + Send + 'static,
+) -> Result<Receiver<Result<StockRun, String>>, Box<Result<StockRun, String>>> {
     let (tx, rx) = std::sync::mpsc::channel();
     // The work moves into the thread; when no thread starts it is run here instead.
     let work = Arc::new(std::sync::Mutex::new(Some(work)));
@@ -237,14 +252,16 @@ fn spawn(work: impl FnOnce() -> Result<StockRun, String> + Send + 'static) -> Re
         Ok(_) => Ok(rx),
         Err(_) => {
             let job = work.lock().ok().and_then(|mut w| w.take());
-            Err(job.map_or_else(|| Err(String::new()), |job| job()))
+            Err(Box::new(job.map_or_else(|| Err(String::new()), |job| job())))
         }
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-fn spawn(work: impl FnOnce() -> Result<StockRun, String> + Send + 'static) -> Result<Receiver<Result<StockRun, String>>, Result<StockRun, String>> {
-    Err(work())
+fn spawn(
+    work: impl FnOnce() -> Result<StockRun, String> + Send + 'static,
+) -> Result<Receiver<Result<StockRun, String>>, Box<Result<StockRun, String>>> {
+    Err(Box::new(work()))
 }
 
 /// Triangles in a setup's work coordinates, moved to model space for drawing.
@@ -322,7 +339,11 @@ pub fn start_sim(app: &mut SolveApp, job: &Job, setup: u32, only: Option<Vec<u32
         app.set_status(crate::tr!(app, "manufacture.sim.no_stock").to_string(), true);
         return;
     };
-    let wanted: Vec<u32> = logic::setup_operations(job, setup).into_iter().filter(|o| !o.suppressed && only.as_ref().is_none_or(|ids| ids.contains(&o.id))).map(|o| o.id).collect();
+    let wanted: Vec<u32> = logic::setup_operations(job, setup)
+        .into_iter()
+        .filter(|o| !o.suppressed && only.as_ref().is_none_or(|ids| ids.contains(&o.id)))
+        .map(|o| o.id)
+        .collect();
     if wanted.is_empty() {
         app.set_status(crate::tr!(app, "manufacture.sim.no_operations").to_string(), true);
         return;
@@ -441,7 +462,7 @@ pub fn player(app: &mut SolveApp, ctx: &egui::Context, proj: &crate::viewport::P
     let Some(mut sim) = app.manufacture.stock.sim.take() else { return };
     let tk = solidcraft_theme::Tokens::get();
     let available = crate::shell::workspace_content(app, crate::shell::content_rect(app, proj.rect));
-    let width = (tk.form_card_width * 2.2).min(available.width() - 2.0 * tk.space_16).max(0.0);
+    let width = (tk.form_card_width * 3.0).min(available.width() - 2.0 * tk.space_16).max(0.0);
     let at = egui::pos2(available.center().x - width * 0.5, available.bottom() - tk.space_16);
     let mut close = false;
     let mut check = false;
@@ -464,14 +485,31 @@ pub fn player(app: &mut SolveApp, ctx: &egui::Context, proj: &crate::viewport::P
                         index = &running.map_or(0, |i| i + 1).to_string(),
                         count = &count.to_string()
                     );
-                    crate::ui_kit::text(ui, &title, crate::ui_kit::Text::Note("operation"));
+                    // The operation running, with Check Collisions and Close at the right. Widths are
+                    // measured and the row runs left to right, so nothing is squeezed or elided.
+                    let check_label = crate::tr!("manufacture.sim.check");
+                    let close_label = crate::tr!("manufacture.sim.close");
+                    ui.horizontal(|ui| {
+                        let gap = ui.spacing().item_spacing.x;
+                        let buttons =
+                            crate::ui_kit::ContentWidth::button(ui, check_label) + crate::ui_kit::ContentWidth::button(ui, close_label) + gap;
+                        // Kit text fills the width it is given, so the title gets only what the buttons leave.
+                        fixed(ui, ui.available_width() - buttons - gap, |ui| crate::ui_kit::text(ui, &title, crate::ui_kit::Text::Note("operation")));
+                        check = crate::ui_kit::button(ui, check_label, crate::ui_kit::Button::Normal).clicked();
+                        close = crate::ui_kit::button(ui, close_label, crate::ui_kit::Button::Normal).clicked();
+                    });
+                    // The transport, the time, the scrubber filling the rest, and the speed.
                     ui.horizontal(|ui| {
                         if transport(ui, "first", crate::tr!("manufacture.sim.previous")).clicked()
                             && let Some(s) = logic::step_operation(&sim.spans, sim.player.seconds, false)
                         {
                             sim.player.seek(s);
                         }
-                        let (what, tip) = if sim.player.playing { ("pause", crate::tr!("manufacture.sim.pause")) } else { ("play", crate::tr!("manufacture.sim.play")) };
+                        let (what, tip) = if sim.player.playing {
+                            ("pause", crate::tr!("manufacture.sim.pause"))
+                        } else {
+                            ("play", crate::tr!("manufacture.sim.play"))
+                        };
                         if transport(ui, what, tip).clicked() {
                             sim.player.toggle();
                         }
@@ -481,24 +519,46 @@ pub fn player(app: &mut SolveApp, ctx: &egui::Context, proj: &crate::viewport::P
                             sim.player.seek(s);
                         }
                         let time = format!("{} / {}", clock(sim.player.seconds), clock(sim.player.duration));
-                        crate::ui_kit::text(ui, &time, crate::ui_kit::Text::MonoNote("time"));
-                        let mut seconds = sim.player.seconds;
-                        let duration = sim.player.duration.max(1e-3);
-                        ui.scope(|ui| {
-                            ui.set_width((ui.available_width() - tk.space_16 * 9.0).max(tk.space_16 * 4.0));
-                            if crate::ui_kit::slider(ui, &mut seconds, 0.0..=duration, crate::ui_kit::Slider { format: |_| String::new(), ..Default::default() }).changed() {
+                        let time_width = crate::ui_kit::ContentWidth::monospace(ui, &format!("{0} / {0}", clock(sim.player.duration)));
+                        fixed(ui, time_width, |ui| crate::ui_kit::text(ui, &time, crate::ui_kit::Text::MonoNote("time")));
+                        let gap = ui.spacing().item_spacing.x;
+                        let speed = format!("{}\u{d7}", sim.player.rate());
+                        // The widest rate keeps the row still while the speed changes.
+                        let speed_width = crate::ui_kit::ContentWidth::monospace(ui, "100\u{d7}");
+                        let tail = 2.0 * tk.control_height + speed_width + 4.0 * gap;
+                        let rest = (ui.available_width() - tail).max(tk.control_height);
+                        ui.allocate_ui_with_layout(egui::vec2(rest, tk.control_height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.set_width(rest);
+                            ui.spacing_mut().slider_width = rest;
+                            let mut seconds = sim.player.seconds;
+                            let duration = sim.player.duration.max(1e-3);
+                            if crate::ui_kit::slider(
+                                ui,
+                                &mut seconds,
+                                0.0..=duration,
+                                crate::ui_kit::Slider { format: |_| String::new(), show_value: false, ..Default::default() },
+                            )
+                            .changed()
+                            {
                                 sim.player.seek(seconds);
                             }
                         });
-                        if crate::ui_kit::compact_button(ui, "\u{2212}", crate::tr!("manufacture.sim.slower"), sim.player.speed > 0, false).clicked() {
+                        if crate::ui_kit::compact_button(ui, "\u{2212}", crate::tr!("manufacture.sim.slower"), sim.player.speed > 0, false).clicked()
+                        {
                             sim.player.change_speed(false);
                         }
-                        crate::ui_kit::text(ui, &format!("{}\u{d7}", sim.player.rate()), crate::ui_kit::Text::MonoNote("speed"));
-                        if crate::ui_kit::compact_button(ui, "+", crate::tr!("manufacture.sim.faster"), sim.player.speed + 1 < logic::SPEEDS.len(), false).clicked() {
+                        fixed(ui, speed_width, |ui| crate::ui_kit::text(ui, &speed, crate::ui_kit::Text::MonoNote("speed")));
+                        if crate::ui_kit::compact_button(
+                            ui,
+                            "+",
+                            crate::tr!("manufacture.sim.faster"),
+                            sim.player.speed + 1 < logic::SPEEDS.len(),
+                            false,
+                        )
+                        .clicked()
+                        {
                             sim.player.change_speed(true);
                         }
-                        check = crate::ui_kit::button(ui, crate::tr!("manufacture.sim.check"), crate::ui_kit::Button::Normal).clicked();
-                        close = crate::ui_kit::button(ui, crate::tr!("manufacture.sim.close"), crate::ui_kit::Button::Normal).clicked();
                     });
                 });
             });
@@ -514,6 +574,16 @@ pub fn player(app: &mut SolveApp, ctx: &egui::Context, proj: &crate::viewport::P
     if !close {
         app.manufacture.stock.sim = Some(sim);
     }
+}
+
+/// Lay `add` out in exactly `width` points of the row, since kit text takes all the width it is given.
+fn fixed<R>(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui) -> R) {
+    let width = width.max(0.0);
+    let height = solidcraft_theme::Tokens::get().control_height;
+    ui.allocate_ui_with_layout(egui::vec2(width, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_width(width);
+        add(ui);
+    });
 }
 
 /// The marker row's detail: its look ("See-through") or that the stock is being cut.

@@ -188,7 +188,12 @@ pub fn rows(job: &Job, status: &dyn Fn(&Operation) -> Status, folded: &BTreeSet<
 
 /// [`rows`] with each setup's stock marker among its operations where `marker` places it
 /// (`None`: no marker for that setup). The marker row's detail is left for the panel to fill.
-pub fn rows_with_stock(job: &Job, status: &dyn Fn(&Operation) -> Status, folded: &BTreeSet<u32>, marker: &dyn Fn(u32) -> Option<crate::stock::StockAt>) -> Vec<Row> {
+pub fn rows_with_stock(
+    job: &Job,
+    status: &dyn Fn(&Operation) -> Status,
+    folded: &BTreeSet<u32>,
+    marker: &dyn Fn(u32) -> Option<crate::stock::StockAt>,
+) -> Vec<Row> {
     let mut out = vec![
         Row { kind: NodeKind::Job, depth: 0, name: None, detail: None, status: None, folder: true },
         Row { kind: NodeKind::Tools, depth: 1, name: None, detail: Some(job.tools.len().to_string()), status: None, folder: false },

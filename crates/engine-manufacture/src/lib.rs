@@ -21,7 +21,8 @@ use solidcraft_engine::cmd::family_support::sketch_id;
 use solidcraft_engine::params::bad;
 use solidcraft_engine::schema::manufacture::{
     DeleteParams, DeleteResult, JobParams, JobResult, MachinesParams, MachinesResult, OperationSetParams, OperationSetResult, PostParams, PostResult,
-    SetupSetParams, SetupSetResult, SimulateParams, SimulateResult, StockParams, StockResult, ToolSetParams, ToolSetResult, ToolpathParams, ToolpathResult,
+    SetupSetParams, SetupSetResult, SimulateParams, SimulateResult, StockParams, StockResult, ToolSetParams, ToolSetResult, ToolpathParams,
+    ToolpathResult,
 };
 use solidcraft_engine::schema::{TypedContract, output_schema_for};
 use solidcraft_engine::{Result, Session};
@@ -816,11 +817,16 @@ fn stock_model(s: &mut Session, p: &Value) -> Result<Value> {
     let upto = match p.get("after") {
         None | Some(Value::Null) => in_setup.len(),
         Some(v) => {
-            let id = v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad(cmd, "`after` is an operation number, or 0 for the raw stock"))?;
+            let id =
+                v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad(cmd, "`after` is an operation number, or 0 for the raw stock"))?;
             if id == 0 {
                 0
             } else {
-                in_setup.iter().position(|o| o.id == id).map(|i| i + 1).ok_or_else(|| bad(cmd, format!("operation {id} is not in setup {}", setup.id)))?
+                in_setup
+                    .iter()
+                    .position(|o| o.id == id)
+                    .map(|i| i + 1)
+                    .ok_or_else(|| bad(cmd, format!("operation {id} is not in setup {}", setup.id)))?
             }
         }
     };

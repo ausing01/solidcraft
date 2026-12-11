@@ -28,6 +28,11 @@ pub const PANEL_ID: &str = "manufacture-job";
 /// The operation panel's instance id in the shared panel layout.
 pub const OPERATION_PANEL_ID: &str = "manufacture-operation";
 
+/// The job tree's presentation of its rows, apart from the model Browser's (0) and History's (1):
+/// while the Job tab hides the Browser, the Browser ends the row drags of its own presentation
+/// each frame, which cancelled the stock marker's drag.
+const PRESENTATION: u64 = 0x4d46_4a42;
+
 /// The ribbon tab whose workspace this is.
 pub const TAB: &str = "MANUFACTURE";
 
@@ -193,11 +198,15 @@ pub(crate) fn panel_contents(app: &mut SolveApp, ui: &mut egui::Ui) {
     let stock_detail = crate::manufacture_stock::marker_detail(app);
 
     let mut state = std::mem::take(&mut app.manufacture.browser);
-    let output = panel::Browser::new(&mut state, panel::Style::default(), app.session.uid).scroll(true).keyboard(true).show(ui, |out| {
-        for row in &rows {
-            draw_row(out, row, selected == Some(row.kind), &app.manufacture.folded, &stock_detail);
-        }
-    });
+    let output = panel::Browser::new(&mut state, panel::Style::default(), app.session.uid)
+        .presentation(PRESENTATION)
+        .scroll(true)
+        .keyboard(true)
+        .show(ui, |out| {
+            for row in &rows {
+                draw_row(out, row, selected == Some(row.kind), &app.manufacture.folded, &stock_detail);
+            }
+        });
     app.manufacture.browser = state;
     for event in output.events {
         handle(app, &job, event);
@@ -259,7 +268,9 @@ fn draw_row(out: &mut panel::Rows<'_>, row: &tree::Row, selected: bool, folded: 
     // The stock marker drags among its own setup's operations; an operation takes it before it
     // or (dropped onto it) below it.
     // (A drop on another setup's operation does nothing: see `stock::drop_marker`.)
-    let accept = |d: &panel::Dragged, _zone: panel::Zone| d.class == DRAG_STOCK && d.ids.iter().all(|id| matches!(NodeKind::from_node_id(*id), Some(NodeKind::Stock(_))));
+    let accept = |d: &panel::Dragged, _zone: panel::Zone| {
+        d.class == DRAG_STOCK && d.ids.iter().all(|id| matches!(NodeKind::from_node_id(*id), Some(NodeKind::Stock(_))))
+    };
     let (drag, drops) = match kind {
         NodeKind::Stock(_) => (Some(DRAG_STOCK), panel::Drops::default()),
         NodeKind::Operation(_) => (None, panel::Drops { before: true, into: true }),
