@@ -122,6 +122,69 @@ pub struct Tool {
     /// Shank diameter (mm); the cutting diameter when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shank_diameter: Option<f64>,
+    /// The library's cutting data for this tool: what a new operation with it starts from.
+    #[serde(default, skip_serializing_if = "Cutting::is_empty")]
+    pub cutting: Cutting,
+}
+
+/// Feeds, speeds and depths a tool is run at, as the library suggests them. Each value is
+/// optional; an operation copies the ones given when it picks the tool, and keeps its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cutting {
+    /// Spindle speed (rev/min).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spindle_rpm: Option<f64>,
+    /// Cutting feed (mm/min).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed: Option<f64>,
+    /// Plunge feed (mm/min).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plunge_feed: Option<f64>,
+    /// Depth of each pass (mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepdown: Option<f64>,
+    /// Sideways step between passes, as a fraction of the diameter (0 to 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stepover: Option<f64>,
+}
+
+impl Cutting {
+    /// No value is given.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Every given value is in range.
+    pub fn validate(&self) -> Result<()> {
+        let checks: [(Option<f64>, &str, f64); 4] = [
+            (
+                self.spindle_rpm,
+                "the library spindle speed (rev/min)",
+                1.0e6,
+            ),
+            (self.feed, "the library cutting feed (mm/min)", 1.0e6),
+            (self.plunge_feed, "the library plunge feed (mm/min)", 1.0e6),
+            (self.stepdown, "the library stepdown (mm)", 1.0e4),
+        ];
+        for (v, what, max) in checks {
+            if let Some(v) = v {
+                finite(v, what)?;
+                if !(v > 0.0 && v <= max) {
+                    return invalid(format!("{what} is above 0 and at most {max}"));
+                }
+            }
+        }
+        if let Some(v) = self.stepover {
+            finite(v, "the library stepover")?;
+            if !(v > 0.0 && v <= 1.0) {
+                return invalid(
+                    "the library stepover is a fraction of the diameter, above 0 and at most 1",
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 fn default_flutes() -> u32 {
@@ -176,7 +239,7 @@ impl Tool {
                 ));
             }
         }
-        Ok(())
+        self.cutting.validate()
     }
 
     /// Radius of the shank (the cutting radius unless a shank diameter is set).

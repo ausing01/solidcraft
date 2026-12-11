@@ -4,7 +4,18 @@ use manufacture_geom::{DrillCycle, Move, Tool, ToolKind, Toolpath};
 use crate::{Machine, Post, PostError, Program, ProgramOp, Units, emit, parse, post};
 
 fn tool(id: u32, kind: ToolKind, diameter: f64) -> Tool {
-    Tool { id, name: format!("T{id}"), kind, diameter, flutes: 2, corner_radius: 0.0, tip_angle: 118.0, flute_length: None, shank_diameter: None }
+    Tool {
+        id,
+        name: format!("T{id}"),
+        kind,
+        diameter,
+        flutes: 2,
+        corner_radius: 0.0,
+        tip_angle: 118.0,
+        flute_length: None,
+        shank_diameter: None,
+        cutting: Default::default(),
+    }
 }
 
 /// A 20 mm square with one rounded corner, cut at Z -2 after a rapid approach.

@@ -11,7 +11,7 @@ pub mod plan;
 mod work_offset;
 
 pub use job::{Direction, DrillPoints, Entry, EntryMode, Job, OpKind, Operation, Setup, Side, Source};
-pub use manufacture_geom::{GeomError as ManufactureError, Plan, Result, Stock, Tool, ToolKind};
+pub use manufacture_geom::{Cutting, GeomError as ManufactureError, Plan, Result, Stock, Tool, ToolKind};
 pub use plan::{DEFAULT_TOLERANCE, Geometry, circle_sites, levels, plan, region_to_work};
 pub use work_offset::WorkOffset;
 

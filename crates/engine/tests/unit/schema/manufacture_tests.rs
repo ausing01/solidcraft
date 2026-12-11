@@ -14,12 +14,28 @@ fn schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<DeleteParams>(), &["id"]);
     assert_keys(
         input_schema_for::<ToolSetParams>(),
-        &["corner_radius", "diameter", "flute_length", "flutes", "id", "kind", "name", "shank_diameter", "tip_angle"],
+        &["corner_radius", "cutting", "diameter", "flute_length", "flutes", "id", "kind", "name", "shank_diameter", "tip_angle"],
     );
-    assert_keys(input_schema_for::<SetupSetParams>(), &["clearance", "frame", "id", "name", "origin", "plane", "stock", "work_offset"]);
+    assert_keys(input_schema_for::<SetupSetParams>(), &["clearance", "frame", "id", "machine", "name", "origin", "plane", "stock", "work_offset"]);
     assert_keys(
         input_schema_for::<OperationSetParams>(),
-        &["bottom", "coolant", "feed", "id", "kind", "name", "plunge_feed", "retract", "setup", "spindle_rpm", "stepdown", "tool", "top"],
+        &[
+            "bottom",
+            "coolant",
+            "feed",
+            "id",
+            "kind",
+            "locked",
+            "name",
+            "plunge_feed",
+            "retract",
+            "setup",
+            "spindle_rpm",
+            "stepdown",
+            "suppressed",
+            "tool",
+            "top",
+        ],
     );
     assert_keys(input_schema_for::<ToolpathParams>(), &["expanded", "limit", "moves", "operation", "rapid_rate", "tolerance"]);
     assert_keys(

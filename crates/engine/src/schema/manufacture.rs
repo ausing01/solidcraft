@@ -82,6 +82,9 @@ pub struct ToolSetParams {
     /// Shank diameter (mm). Default: the cutting diameter.
     #[serde(default)]
     pub shank_diameter: Option<f64>,
+    /// The library's cutting data for the tool, `{spindle_rpm?, feed?, plunge_feed?, stepdown?, stepover?}` (rev/min, mm/min, mm, and stepover as a fraction of the diameter); a new operation with the tool starts from it. The keys given change, a null clears one, and the others stay.
+    #[serde(default)]
+    pub cutting: Option<Value>,
 }
 
 /// The tool as stored.
@@ -142,6 +145,9 @@ pub struct SetupSetParams {
     /// Work Z the tool travels at between features (mm). Default for a new setup: 10.
     #[serde(default)]
     pub clearance: Option<f64>,
+    /// The built-in machine the setup runs on, by name (see `manufacture.machines`); posting and simulating use it. Null: the default machine.
+    #[serde(default)]
+    pub machine: Option<Value>,
 }
 
 /// The setup as stored.
@@ -188,13 +194,13 @@ pub struct OperationSetParams {
     /// Feed plane above `top` (mm). Default: 2.
     #[serde(default)]
     pub retract: Option<f64>,
-    /// Depth of each pass (mm). Default for a new operation: half the tool diameter.
+    /// Depth of each pass (mm). Default for a new operation: the tool's library stepdown, else half the tool diameter.
     #[serde(default)]
     pub stepdown: Option<f64>,
-    /// Spindle speed (rev/min). Required for a new operation.
+    /// Spindle speed (rev/min). Required for a new operation unless its tool's library data gives one.
     #[serde(default)]
     pub spindle_rpm: Option<f64>,
-    /// Cutting feed (mm/min). Required for a new operation.
+    /// Cutting feed (mm/min). Required for a new operation unless its tool's library data gives one.
     #[serde(default)]
     pub feed: Option<f64>,
     /// Plunge feed (mm/min); ramps and helixes run at it too. Default: half the feed for plunges, the feed for ramps.
@@ -203,6 +209,12 @@ pub struct OperationSetParams {
     /// Whether flood coolant runs. Default: off.
     #[serde(default)]
     pub coolant: Option<bool>,
+    /// Leave the operation out of posting and simulating. Default: off.
+    #[serde(default)]
+    pub suppressed: Option<bool>,
+    /// Keep the operation as it is: while locked, only `locked`, `suppressed` and `name` change. Default: off.
+    #[serde(default)]
+    pub locked: Option<bool>,
 }
 
 /// The operation as stored.
@@ -285,7 +297,7 @@ pub struct MachinesResult {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PostParams {
-    /// The machine: a built-in definition's name (`manufacture.machines`) or a machine definition object. Default: `haas-3-axis`.
+    /// The machine: a built-in definition's name (`manufacture.machines`) or a machine definition object. Default: the machine of the first operation's setup, else `haas-3-axis`.
     #[serde(default)]
     pub machine: Option<Value>,
     /// A post file object to write with. Default: the built-in post the machine names.

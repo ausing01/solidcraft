@@ -378,6 +378,7 @@ pub const TAB_ACCENTS: TabTable = TabTable::new(&[
     tab_style("FORM", AccentRamp::Form, Some("form")),
     tab_style("SHEET METAL", AccentRamp::Sheet, None),
     tab_style("WELDMENTS", AccentRamp::Main, None),
+    tab_style("MANUFACTURE", AccentRamp::Main, None),
     tab_style("ASSEMBLE", AccentRamp::Main, None),
     tab_style("INSERT", AccentRamp::Main, None),
     tab_style("INSPECT", AccentRamp::Main, None),
@@ -1077,6 +1078,12 @@ pub const SECTIONS: &[Section] = &[
     },
     Section { tab: "WELDMENTS", panel: "MODIFY", promoted: 1, ids: &["frame.rotate_member", "frame.trim"] },
     Section { tab: "WELDMENTS", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    // Manufacture: creating and running only; everything else is on the job tree's right-click
+    // menus (docs/manufacture.md).
+    Section { tab: "MANUFACTURE", panel: "SETUP", promoted: 1, ids: &["manufacture.setup.set"] },
+    Section { tab: "MANUFACTURE", panel: "OPERATIONS", promoted: 2, ids: &["manufacture.operation.set", "manufacture.tool.set"] },
+    Section { tab: "MANUFACTURE", panel: "TOOLPATH", promoted: 2, ids: &["manufacture.toolpath", "manufacture.simulate"] },
+    Section { tab: "MANUFACTURE", panel: "OUTPUT", promoted: 1, ids: &["manufacture.post"] },
 ];
 
 const LEGACY_SURFACE_CREATE: Section =
@@ -1467,8 +1474,11 @@ pub struct SpecialtyTab {
     pub icon: &'static str,
 }
 
-pub const SPECIALTY_TABS: &[SpecialtyTab] =
-    &[SpecialtyTab { tab: "SHEET METAL", icon: "sheet" }, SpecialtyTab { tab: "WELDMENTS", icon: "frame_member" }];
+pub const SPECIALTY_TABS: &[SpecialtyTab] = &[
+    SpecialtyTab { tab: "SHEET METAL", icon: "sheet" },
+    SpecialtyTab { tab: "WELDMENTS", icon: "frame_member" },
+    SpecialtyTab { tab: "MANUFACTURE", icon: "cam" },
+];
 
 /// A tab's row in the toolbar menu: the icon of the command that leads the tab (Model › Create ›
 /// Extrude, Inspect › Measure, View › Views and so on).

@@ -7057,6 +7057,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "solidcraft-manufacture-view"
+version = "0.60.0"
+dependencies = [
+ "cad-values",
+ "serde_json",
+ "solidcraft-manufacture-model",
+]
+
+[[package]]
 name = "solidcraft-math"
 version = "0.60.0"
 dependencies = [
@@ -7248,6 +7257,7 @@ dependencies = [
  "solidcraft-control-egui",
  "solidcraft-engine",
  "solidcraft-engine-app",
+ "solidcraft-engine-manufacture",
  "solidcraft-feature-cell-grid",
  "solidcraft-feature-drawing",
  "solidcraft-feature-forms",
@@ -7258,6 +7268,8 @@ dependencies = [
  "solidcraft-kernel",
  "solidcraft-kernel-api",
  "solidcraft-look",
+ "solidcraft-manufacture-model",
+ "solidcraft-manufacture-view",
  "solidcraft-panel-layout",
  "solidcraft-space-mouse",
  "solidcraft-theme",

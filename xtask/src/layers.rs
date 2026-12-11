@@ -73,6 +73,8 @@ pub const TABLE: &[(&str, Class)] = &[
     // post files; their geometry is solidcore's manufacture-geom
     ("manufacture-model", Class::Layer(1)),
     ("manufacture-post", Class::Layer(1)),
+    // the CAM interface as data (job tree rows, toolpath states, forms), drawn by ui-egui
+    ("manufacture-view", Class::Layer(1)),
     // Forms: editable subdivision cages, their fitting, Match and pipes, on geom alone (its kernel
     // services through geom), so the kernel adapter's tests can build Form cages
     ("feature-forms", Class::Layer(1)),
@@ -205,6 +207,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["kernel", "feature-weld"],
     &["feature-holes", "feature-fabrication"],
     &["feature-sheet-metal", "feature-plastic"],
+    &["manufacture-model", "manufacture-view"],
     // a command family builds on the engine; engine-app installs every family
     &["engine", "engine-cam", "engine-app"],
     &["engine", "engine-manufacture", "engine-app"],

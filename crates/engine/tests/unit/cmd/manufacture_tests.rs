@@ -109,6 +109,65 @@ fn toolpath_and_post_for_every_built_in_machine() {
 }
 
 #[test]
+fn library_data_suppress_lock_and_setup_machine() {
+    let mut s = Session::default();
+    plate(&mut s);
+    setup_job(&mut s);
+    // A tool's cutting data: given keys change, a null clears one.
+    let t = run(&mut s, "manufacture.tool.set", json!({"id": 1, "cutting": {"spindle_rpm": 7000.0, "feed": 900.0, "stepdown": 1.5}}));
+    assert_eq!(t["tool"]["cutting"], json!({"spindle_rpm": 7000.0, "feed": 900.0, "stepdown": 1.5}), "{t}");
+    let t = run(&mut s, "manufacture.tool.set", json!({"id": 1, "cutting": {"stepdown": null, "stepover": 0.4}}));
+    assert_eq!(t["tool"]["cutting"], json!({"spindle_rpm": 7000.0, "feed": 900.0, "stepover": 0.4}), "{t}");
+    assert!(s.execute("manufacture.tool.set", &json!({"id": 1, "cutting": {"feed": -1.0}})).is_err());
+    assert!(s.execute("manufacture.tool.set", &json!({"id": 1, "cutting": {"speed": 1.0}})).is_err());
+    // A new operation starts from them; its own values win.
+    let o = run(
+        &mut s,
+        "manufacture.operation.set",
+        json!({"setup": 1, "tool": 1, "kind": {"type": "pocket", "source": {"sketch": "Outline"}}, "top": 0.0, "bottom": -3.0, "feed": 500.0}),
+    );
+    assert_eq!((o["operation"]["spindle_rpm"].as_f64(), o["operation"]["feed"].as_f64()), (Some(7000.0), Some(500.0)), "{o}");
+    assert_eq!(o["operation"]["kind"]["stepover"].as_f64(), Some(0.4), "{o}");
+    // Locked: only name, locked and suppressed change.
+    run(&mut s, "manufacture.operation.set", json!({"id": 1, "locked": true}));
+    let e = s.execute("manufacture.operation.set", &json!({"id": 1, "feed": 700.0})).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(e.contains("locked"), "{e}");
+    run(&mut s, "manufacture.operation.set", json!({"id": 1, "name": "Kept", "suppressed": true}));
+    run(&mut s, "manufacture.operation.set", json!({"id": 1, "locked": false, "feed": 700.0}));
+    // Suppressed: left out of posting and simulating.
+    run(
+        &mut s,
+        "manufacture.operation.set",
+        json!({"setup": 1, "tool": 2, "kind": {"type": "drill", "points": {"from": "sketch", "sketch": "Holes"}}, "top": 0.0, "bottom": -3.0, "feed": 200.0, "spindle_rpm": 3000.0}),
+    );
+    let posted = run(&mut s, "manufacture.post", json!({}));
+    assert_eq!(posted["operations"], json!([2]), "{posted}");
+    // The setup's machine is the one posting uses; null puts the default back.
+    let machines = run(&mut s, "manufacture.machines", json!({}));
+    let other = machines["machines"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["name"].as_str())
+        .find(|n| *n != "haas-3-axis")
+        .unwrap_or("haas-3-axis")
+        .to_owned();
+    let default = run(&mut s, "manufacture.post", json!({}))["machine"].clone();
+    let x = run(&mut s, "manufacture.setup.set", json!({"id": 1, "machine": other}));
+    assert_eq!(x["setup"]["machine"].as_str(), Some(other.as_str()), "{x}");
+    let named = run(&mut s, "manufacture.post", json!({"machine": other}))["machine"].clone();
+    assert_ne!(named, default, "the test needs a second built-in machine");
+    assert_eq!(run(&mut s, "manufacture.post", json!({}))["machine"], named, "posting uses the setup's machine");
+    assert!(s.execute("manufacture.setup.set", &json!({"id": 1, "machine": "no-such-machine"})).is_err());
+    let x = run(&mut s, "manufacture.setup.set", json!({"id": 1, "machine": null}));
+    assert!(x["setup"].get("machine").is_none(), "{x}");
+    // Saved with the design.
+    let job = run(&mut s, "manufacture.job", json!({}));
+    assert_eq!(job["operations"][0]["suppressed"], json!(true), "{job}");
+    assert_eq!(job["tools"][0]["cutting"]["feed"].as_f64(), Some(900.0), "{job}");
+}
+
+#[test]
 fn post_takes_a_machine_definition_and_post_file() {
     let mut s = Session::default();
     plate(&mut s);

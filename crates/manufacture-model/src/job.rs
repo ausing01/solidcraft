@@ -109,6 +109,10 @@ pub struct Setup {
     /// The height (work Z) the tool travels at between features.
     #[serde(default = "default_clearance")]
     pub clearance: f64,
+    /// The built-in machine this setup runs on (its name); posting and simulating use it
+    /// unless told otherwise. `None`: the default machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
 impl Setup {
@@ -118,6 +122,11 @@ impl Setup {
         }
         if self.name.len() > MAX_NAME_BYTES {
             return invalid(format!("a setup name is at most {MAX_NAME_BYTES} bytes"));
+        }
+        if let Some(m) = &self.machine
+            && (m.is_empty() || m.len() > MAX_NAME_BYTES)
+        {
+            return invalid(format!("a machine name is 1 to {MAX_NAME_BYTES} bytes"));
         }
         finite(self.clearance, "the clearance height")?;
         if self.clearance.abs() > 1e6 {
@@ -310,6 +319,17 @@ pub struct Operation {
     pub plunge_feed: f64,
     #[serde(default)]
     pub coolant: bool,
+    /// Left out of posting and simulating; its toolpath is still planned when asked for.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub suppressed: bool,
+    /// Kept as it is: changes to it are refused until it is unlocked.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl Operation {

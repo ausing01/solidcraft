@@ -1,0 +1,16 @@
+[package]
+# Include the ignored inputs staged by scripts/package-inputs.py before cargo package/publish.
+include = ["**"]
+name = "solidcraft-manufacture-view"
+description = "SolidCraft Manufacture: the job tree, toolpath states and the forms of the CAM interface, as data without a window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cad-values = { workspace = true }
+serde_json = { workspace = true }
+solidcraft-manufacture-model = { workspace = true }

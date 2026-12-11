@@ -35,6 +35,8 @@ pub(super) enum Product {
     DrawingInspector,
     Timeline2d,
     PartsLibrary,
+    ManufactureJob,
+    ManufactureOperation,
 }
 impl Product {
     const ALL: &[Self] = &[
@@ -51,6 +53,8 @@ impl Product {
         Self::DrawingInspector,
         Self::Timeline2d,
         Self::PartsLibrary,
+        Self::ManufactureJob,
+        Self::ManufactureOperation,
     ];
     const NEW_RENDER: [Self; 3] = [Self::RenderLibrary, Self::RenderInspector, Self::RenderShots];
 
@@ -74,6 +78,8 @@ impl Product {
             Self::DrawingInspector => 10,
             Self::Timeline2d => 11,
             Self::PartsLibrary => 12,
+            Self::ManufactureJob => 13,
+            Self::ManufactureOperation => 14,
         }
     }
     fn visible(self, app: &crate::SolveApp) -> bool {
@@ -91,6 +97,8 @@ impl Product {
             Self::DrawingSheets => crate::drawing_workspace::sheets_visible(app),
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => app.preferences.library_open,
+            Self::ManufactureJob => crate::manufacture_ui::active(app),
+            Self::ManufactureOperation => app.manufacture.op_form.is_some(),
         }
     }
     fn set_visible(self, app: &mut crate::SolveApp, open: bool) {
@@ -110,7 +118,8 @@ impl Product {
             Self::DrawingInspector => {}
             Self::Bom if !open => app.bom = None,
             Self::PartsLibrary => app.preferences.library_open = open,
-            Self::Bom | Self::SketchOptions => {}
+            Self::ManufactureOperation if !open => app.manufacture.op_form = None,
+            Self::Bom | Self::SketchOptions | Self::ManufactureJob | Self::ManufactureOperation => {}
         }
     }
 
@@ -129,6 +138,8 @@ impl Product {
             Self::DrawingInspector => "drawing-inspector",
             Self::Timeline2d => "timeline-2d",
             Self::PartsLibrary => "parts-library",
+            Self::ManufactureJob => crate::manufacture_ui::PANEL_ID,
+            Self::ManufactureOperation => crate::manufacture_ui::OPERATION_PANEL_ID,
         }
     }
     fn kind(self) -> &'static str {
@@ -146,6 +157,8 @@ impl Product {
             Self::DrawingInspector => "solidcraft.drawing_inspector",
             Self::Timeline2d => "solidcraft.timeline_2d",
             Self::PartsLibrary => "solidcraft.parts_library",
+            Self::ManufactureJob => "solidcraft.manufacture_job",
+            Self::ManufactureOperation => "solidcraft.manufacture_operation",
         }
     }
     fn title_key(self) -> &'static str {
@@ -162,6 +175,8 @@ impl Product {
             Self::DrawingSheets => "ui.drawing_sheets.title",
             Self::DrawingInspector => "ui.drawing_sheets.settings",
             Self::PartsLibrary => "parts_library.title",
+            Self::ManufactureJob => "ui.manufacture_job_title",
+            Self::ManufactureOperation => "ui.manufacture_operation_title",
         }
     }
     fn icon(self) -> &'static str {
@@ -171,6 +186,7 @@ impl Product {
             Self::DrawingSheets => "ws_drawing",
             Self::DrawingInspector => "settings",
             Self::PartsLibrary => "folder",
+            Self::ManufactureJob | Self::ManufactureOperation => "cam",
             _ => "list",
         }
     }
@@ -200,6 +216,8 @@ impl Product {
             }
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => !render && !crate::render_ui::focused(app),
+            Self::ManufactureJob => !render && crate::manufacture_ui::active(app),
+            Self::ManufactureOperation => !render && app.manufacture.op_form.is_some(),
         }
     }
     fn default_zone(self, placement: &crate::prefs::Prefs) -> Zone {
@@ -209,7 +227,7 @@ impl Product {
             Self::RenderBrowser | Self::RenderLibrary if placement.render_browser_side == "right" => Zone::Right,
             Self::RenderShots | Self::Timeline2d => Zone::Bottom,
             Self::RenderInspector if placement.render_inspector_side != "left" => Zone::Right,
-            Self::SketchOptions | Self::Bom => Zone::Right,
+            Self::SketchOptions | Self::Bom | Self::ManufactureOperation => Zone::Right,
             Self::DrawingInspector if placement.drawing_panel_side != "left" => Zone::Right,
             _ => Zone::Left,
         }
@@ -218,7 +236,7 @@ impl Product {
     fn column_owner(self, stack_history: bool) -> Self {
         match self {
             Self::History if stack_history => Self::Browser,
-            Self::DrawingSheets => Self::Browser,
+            Self::DrawingSheets | Self::ManufactureJob => Self::Browser,
             Self::RenderLibrary => Self::RenderBrowser,
             _ => self,
         }
@@ -268,7 +286,9 @@ impl Product {
                 ("choose-folder", "parts_library.choose_another", "folder"),
                 ("design-folder", "parts_library.design_folder", "open"),
             ],
-            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
+            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector | Self::ManufactureJob | Self::ManufactureOperation => {
+                Vec::new()
+            }
         };
         entries.into_iter().map(|(id, key, icon)| HeaderActionSpec { id: ControlId(id.into()), label_key: key.into(), icon: icon.into() }).collect()
     }
@@ -445,7 +465,9 @@ impl Product {
                     })
                     .collect()
             }
-            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
+            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector | Self::ManufactureJob | Self::ManufactureOperation => {
+                Vec::new()
+            }
         };
         presentation
     }
@@ -765,7 +787,12 @@ pub(crate) fn drain_production_actions(app: &mut crate::SolveApp) -> PanelResult
             }
             Product::Browser => crate::browser::menu_action(app, &action.action.0).map_err(|reason| error(Rule::Availability, reason))?,
             Product::PartsLibrary => crate::parts_library::header_action(app, &action.action.0),
-            Product::RenderShots | Product::SketchOptions | Product::Bom | Product::DrawingInspector => {}
+            Product::RenderShots
+            | Product::SketchOptions
+            | Product::Bom
+            | Product::DrawingInspector
+            | Product::ManufactureJob
+            | Product::ManufactureOperation => {}
         }
     }
     Ok(())
@@ -1017,6 +1044,59 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
         let visible = product.visible(app);
         let id = InstanceId::new(product.id())?;
         let instance = layout.instance(&id).ok();
+        if product == Product::ManufactureOperation {
+            // The operation panel docks on the right while an operation is being edited.
+            if snapshot.visible.get(product.index()).copied() != Some(visible) {
+                let open = instance.is_some_and(|panel| panel.requested_open);
+                if visible && product.available(app) && !open {
+                    let kind = PanelKind::new(product.kind())?;
+                    let destination = if instance.is_some() {
+                        None
+                    } else {
+                        let size = integration.runtime().layout().registry().get(&kind)?.default_size;
+                        let section = next_section_id_with_reservations(layout, &integration.preference_identity_reservations()?)?;
+                        Some(Destination::NewSection {
+                            section,
+                            index: layout.sections.len(),
+                            location: SectionLocation::Dock { zone: Zone::Right },
+                            size,
+                        })
+                    };
+                    mutations.push(Mutation::Open { kind, instance: id.clone(), destination });
+                    mutations.push(Mutation::Activate { instance: id });
+                } else if !visible && open {
+                    mutations.push(Mutation::Close { instance: id });
+                }
+            }
+            continue;
+        }
+        if product == Product::ManufactureJob {
+            // The job tree takes the model tree's place: a tab beside the Browser, brought
+            // forward on entering the Manufacture tab and closed on leaving it.
+            if snapshot.visible.get(product.index()).copied() != Some(visible) {
+                let wanted = visible && product.available(app);
+                let open = instance.is_some_and(|panel| panel.requested_open);
+                if wanted && !open {
+                    let browser = layout.containing(&InstanceId::new(Product::Browser.id())?).ok();
+                    let destination = match browser {
+                        Some(section) => Some(Destination::JoinTab { section: section.id.clone(), index: section.tabs.len() }),
+                        None if instance.is_some() => None,
+                        None => {
+                            let kind = PanelKind::new(product.kind())?;
+                            let size = integration.runtime().layout().registry().get(&kind)?.default_size;
+                            let section = next_section_id_with_reservations(layout, &integration.preference_identity_reservations()?)?;
+                            Some(Destination::NewSection { section, index: 0, location: SectionLocation::Dock { zone: Zone::Left }, size })
+                        }
+                    };
+                    let kind = instance.map_or_else(|| PanelKind::new(product.kind()), |panel| Ok(panel.kind.clone()))?;
+                    mutations.push(Mutation::Open { kind, instance: id.clone(), destination });
+                    mutations.push(Mutation::Activate { instance: id });
+                } else if !wanted && open {
+                    mutations.push(Mutation::Close { instance: id });
+                }
+            }
+            continue;
+        }
         if instance.is_none()
             && (Product::NEW_RENDER.contains(&product)
                 || matches!(product, Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary))
@@ -1395,7 +1475,9 @@ fn registry() -> PanelResult<PanelRegistry> {
             allowed_zones,
             default_zone: match product {
                 Product::History | Product::RenderShots | Product::Timeline2d => Zone::Bottom,
-                Product::RenderInspector | Product::SketchOptions | Product::Bom | Product::DrawingInspector => Zone::Right,
+                Product::RenderInspector | Product::SketchOptions | Product::Bom | Product::DrawingInspector | Product::ManufactureOperation => {
+                    Zone::Right
+                }
                 _ => Zone::Left,
             },
             min_size: Size {
@@ -1979,6 +2061,8 @@ impl FramePanelContent for ProductionFrame<'_> {
             Product::SketchOptions => crate::sketch_palette::shared_body(self.app, ui),
             Product::Bom => crate::bom_panel::shared_content(self.app, ui),
             Product::PartsLibrary => crate::parts_library::shared_content(self.app, ui),
+            Product::ManufactureJob => crate::manufacture_ui::panel_contents(self.app, ui),
+            Product::ManufactureOperation => crate::manufacture_ui::operation_panel(self.app, ui),
             Product::RenderLibrary => crate::render_workspace::library::shared_library(self.app, ui),
             Product::RenderInspector => crate::render_workspace::inspector_panel::shared_body(self.app, ui),
             Product::RenderShots => crate::render_workspace::shots::shared_shots(self.app, ui, context.flow, slot == ContentSlot::Inline),
