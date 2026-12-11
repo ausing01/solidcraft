@@ -16,6 +16,7 @@ fn tool(id: u32, dia: f64) -> Tool {
         tip_angle: 118.0,
         flute_length: None,
         shank_diameter: None,
+        cutting: Default::default(),
     }
 }
 fn drill_tool(id: u32, dia: f64) -> Tool {
@@ -29,6 +30,7 @@ fn setup() -> Setup {
         work_offset: WorkOffset::G54,
         stock: Some(Stock { min: [0.0, 0.0, -10.0], max: [60.0, 40.0, 0.0] }),
         clearance: 10.0,
+        machine: None,
     }
 }
 fn op(kind: OpKind, tool: u32) -> Operation {
@@ -46,6 +48,8 @@ fn op(kind: OpKind, tool: u32) -> Operation {
         feed: 600.0,
         plunge_feed: 200.0,
         coolant: false,
+        suppressed: false,
+        locked: false,
     }
 }
 fn source() -> Source {
@@ -180,4 +184,25 @@ fn sketches_map_into_the_setup() {
     assert!((z + 5.0).abs() < 1e-12);
     assert!(r.outer.segs.iter().all(|seg| matches!(seg, cad_values::Seg2::Line { a, .. } if a.x >= -1e-9 && a.x <= 10.0 + 1e-9)));
     assert!((s.to_model(s.to_local(Vec3::new(1.0, 2.0, 3.0))).x - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn new_fields_round_trip_and_stay_out_of_older_files() {
+    // Unset, they are not written, so a job without them saves as before.
+    let v = serde_json::to_value(op(OpKind::Face { margin: 1.0, stepover: 0.5 }, 1)).unwrap();
+    assert!(v.get("suppressed").is_none() && v.get("locked").is_none());
+    let v = serde_json::to_value(setup()).unwrap();
+    assert!(v.get("machine").is_none());
+    let v = serde_json::to_value(tool(1, 6.0)).unwrap();
+    assert!(v.get("cutting").is_none());
+    // Set, they come back.
+    let o = Operation { suppressed: true, locked: true, ..op(OpKind::Face { margin: 1.0, stepover: 0.5 }, 1) };
+    let back: Operation = serde_json::from_value(serde_json::to_value(&o).unwrap()).unwrap();
+    assert_eq!(back, o);
+    let t = Tool { cutting: crate::Cutting { spindle_rpm: Some(9000.0), feed: Some(800.0), ..Default::default() }, ..tool(1, 6.0) };
+    let back: Tool = serde_json::from_value(serde_json::to_value(&t).unwrap()).unwrap();
+    assert_eq!(back, t);
+    assert!(Tool { cutting: crate::Cutting { stepover: Some(1.5), ..Default::default() }, ..tool(1, 6.0) }.validate().is_err());
+    assert!(Tool { cutting: crate::Cutting { feed: Some(f64::NAN), ..Default::default() }, ..tool(1, 6.0) }.validate().is_err());
+    assert!(Setup { machine: Some(String::new()), ..setup() }.validate().is_err());
 }

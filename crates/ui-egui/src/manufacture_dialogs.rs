@@ -7,7 +7,7 @@
 
 use serde_json::{Value, json};
 use solidcraft_manufacture_model::{Job, Tool, ToolKind, WorkOffset};
-pub use solidcraft_manufacture_view::forms::{SetupForm, SetupTab, ToolForm, filter_tools, used_by};
+pub use solidcraft_manufacture_view::forms::{CUTTING, SetupForm, SetupTab, ToolForm, filter_tools, used_by};
 
 use crate::SolveApp;
 use crate::manufacture_tree::trim_number;
@@ -42,7 +42,7 @@ fn kind_label(kind: ToolKind) -> &'static str {
 
 /// Draws the open dialogs. Called once per frame.
 pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
-    if !app.manufacture.library_open && app.manufacture.setup.is_none() {
+    if !app.manufacture.library_open && app.manufacture.setup.is_none() && app.manufacture.post.is_none() && app.manufacture.simulate.is_none() {
         return;
     }
     let job = match manufacture_ui::job(app) {
@@ -51,6 +51,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             app.set_status(error, true);
             app.manufacture.library_open = false;
             app.manufacture.setup = None;
+            app.manufacture.post = None;
+            app.manufacture.simulate = None;
             return;
         }
     };
@@ -60,6 +62,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if app.manufacture.setup.is_some() {
         setup_dialog(app, ctx, &job);
     }
+    crate::manufacture_output::show(app, ctx, &job);
 }
 
 fn library(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
@@ -159,6 +162,13 @@ fn tool_editor(ui: &mut egui::Ui, form: &mut ToolForm) {
     ui_kit::row(ui, solidcraft_ui_text::tr_by_id("manufacture.library.shank_diameter"), |ui| {
         ui_kit::number_field(ui, &mut form.shank_diameter, 0.0..=500.0, 0.1, mm)
     });
+    ui_kit::text(ui, crate::tr!("manufacture.library.cutting_data"), ui_kit::Text::Heading("cutting"));
+    ui_kit::text(ui, crate::tr!("manufacture.library.cutting_note"), ui_kit::Text::Note("cutting"));
+    let units = [" rpm", " mm/min", " mm/min", " mm", ""];
+    let ranges = [0.0..=100_000.0, 0.0..=100_000.0, 0.0..=100_000.0, 0.0..=1000.0, 0.0..=1.0];
+    for ((((_, _, label), value), unit), range) in CUTTING.iter().zip(form.cutting.iter_mut()).zip(units).zip(ranges) {
+        ui_kit::row(ui, solidcraft_ui_text::tr_by_id(label), |ui| ui_kit::number_field(ui, value, range, 0.1, unit));
+    }
 }
 
 fn setup_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
@@ -176,7 +186,7 @@ fn setup_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
     if form.tab != tab {
         form.tab = tab;
     }
-    let machines = machine_names(app);
+    let machines = crate::manufacture_output::machine_names(app);
     let title = solidcraft_ui_text::tr_by_id("manufacture.setup.title").to_owned();
     let window = ui_kit::Window::new(egui::Id::unique("sc_manufacture_setup"), "origin", &title);
     let (closed, action) = window.show(ctx, !form.name.trim().is_empty(), |ui| {
@@ -195,14 +205,13 @@ fn setup_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
         }
         match form.tab {
             SetupTab::Machine => {
-                let names: Vec<&str> = machines.iter().map(String::as_str).collect();
-                ui_kit::choice_row(
-                    ui,
-                    solidcraft_ui_text::tr_by_id("manufacture.setup.machine"),
-                    "sc_manufacture_machine",
-                    &mut form.machine,
-                    &names,
-                );
+                // The first choice is the default machine (none saved).
+                let default = crate::tr!("manufacture.setup.default_machine");
+                let names: Vec<&str> = std::iter::once(default).chain(machines.iter().map(String::as_str)).collect();
+                let mut index = form.machine.as_ref().and_then(|m| machines.iter().position(|n| n == m)).map_or(0, |i| i + 1);
+                if ui_kit::choice_row(ui, crate::tr!("manufacture.setup.machine"), "sc_manufacture_machine", &mut index, &names).changed() {
+                    form.machine = index.checked_sub(1).and_then(|i| machines.get(i)).cloned();
+                }
                 ui_kit::text(ui, solidcraft_ui_text::tr_by_id("manufacture.setup.machine_note"), ui_kit::Text::Note("machine"));
             }
             SetupTab::Origin => {
@@ -271,15 +280,4 @@ fn setup_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
     }
     app.manufacture.setup = Some((id, form.tab));
     app.manufacture.setup_form = Some(form);
-}
-
-/// The built-in machine definitions' names (`manufacture.machines`).
-fn machine_names(app: &mut SolveApp) -> Vec<String> {
-    let reply = app.session.execute("manufacture.machines", &json!({})).unwrap_or(Value::Null);
-    let names: Vec<String> = reply
-        .get("machines")
-        .and_then(Value::as_array)
-        .map(|m| m.iter().filter_map(|m| m.get("name").and_then(Value::as_str)).map(str::to_owned).collect())
-        .unwrap_or_default();
-    names
 }

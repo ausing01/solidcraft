@@ -23,13 +23,18 @@ feeds are mm/min.
   flutes, corner radius, point angle, and optionally `flute_length` and `shank_diameter`.
   Kinds: `flat_end_mill`, `ball_end_mill`, `bull_nose_end_mill`, `shell_mill`, `face_mill`
   (these mill) and `drill`, `spot_drill`, `reamer` (these drill). A new tool starts with its
-  kind's usual flutes and point angle.
+  kind's usual flutes and point angle. Its library cutting data (`cutting`: `spindle_rpm`,
+  `feed`, `plunge_feed`, `stepdown`, `stepover`) is what a new operation with it starts from;
+  the operation keeps its own values after that.
 - **Setup** (`manufacture.setup.set`): a work frame (`plane` XY/XZ/YZ and `origin`, or a full
   `frame`), a work offset (`54` or `"G54"` up to G59; saved as `"G54"`), an optional stock box
-  in work coordinates and the clearance height. Sketch planes must be parallel to the setup's
+  in work coordinates and the clearance height, and the built-in `machine` it runs on
+  (posting uses it when no machine is given). Sketch planes must be parallel to the setup's
   XY.
 - **Operation** (`manufacture.operation.set`): a setup, a tool, a kind, `top` and `bottom`
-  (work Z), retract, stepdown, spindle speed, feed, plunge feed and coolant.
+  (work Z), retract, stepdown, spindle speed, feed, plunge feed and coolant. A `suppressed`
+  operation is left out of posting and simulating; a `locked` one refuses changes other than
+  its name and these two flags until it is unlocked.
 
 | Kind | Cuts |
 |---|---|

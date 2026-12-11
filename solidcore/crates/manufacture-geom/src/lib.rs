@@ -45,7 +45,7 @@ pub use sim::{
     Collision, CollisionKind, Grid, Part, RunOp, RunSeg, Runner, SimOp, SimOptions, Simulation,
     Surface, Volumes, simulate,
 };
-pub use tool::{Tool, ToolKind};
+pub use tool::{Cutting, Tool, ToolKind};
 
 #[cfg(test)]
 mod tests;

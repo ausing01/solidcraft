@@ -199,6 +199,7 @@ mod look_at_tests;
 mod manage_dialogs_tests;
 pub(crate) mod manufacture_dialogs;
 pub(crate) mod manufacture_operation;
+pub(crate) mod manufacture_output;
 pub(crate) use solidcraft_manufacture_view::tree as manufacture_tree;
 pub(crate) mod manufacture_ui;
 mod material_card_review;

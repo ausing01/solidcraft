@@ -57,6 +57,7 @@ fn tool(d: f64) -> Tool {
         tip_angle: 118.0,
         flute_length: None,
         shank_diameter: None,
+        cutting: Cutting::default(),
     }
 }
 

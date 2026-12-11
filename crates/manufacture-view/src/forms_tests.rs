@@ -158,3 +158,85 @@ fn an_edited_operation_keeps_its_number() {
     assert_eq!(form.params()["id"], json!(9));
     assert_eq!(form.operation().map(|op| op.feed), Some(900.0));
 }
+
+fn library_job() -> Job {
+    let mut job = job();
+    if let Some(t) = job.tools.iter_mut().find(|t| t.id == 3) {
+        t.cutting.spindle_rpm = Some(12000.0);
+        t.cutting.feed = Some(900.0);
+        t.cutting.stepover = Some(0.3);
+    }
+    if let Some(t) = job.tools.iter_mut().find(|t| t.id == 1) {
+        t.cutting.spindle_rpm = Some(6000.0);
+        t.cutting.feed = Some(400.0);
+    }
+    job
+}
+
+#[test]
+fn a_tools_cutting_data_round_trips_through_its_form() {
+    let job = library_job();
+    let tool = job.tool(3).unwrap_or_else(|| panic!("no tool 3"));
+    let form = ToolForm::of(tool);
+    assert_eq!(form.cutting, [12000.0, 900.0, 0.0, 0.0, 0.3]);
+    let p = form.params();
+    assert_eq!(p["cutting"], json!({"spindle_rpm": 12000.0, "feed": 900.0, "plunge_feed": null, "stepdown": null, "stepover": 0.3}));
+}
+
+#[test]
+fn a_new_operation_starts_from_its_tools_library_data() {
+    let job = library_job();
+    let op = new_operation(&job, 1, "pocket", Some(4), "Pocket");
+    // The pocket takes tool 1 (the first suitable by number after used ones), whose library has
+    // speed and feed but no stepover: the pocket keeps its working stepover.
+    assert_eq!(op["tool"], json!(1));
+    assert_eq!((op["spindle_rpm"].as_f64(), op["feed"].as_f64()), (Some(6000.0), Some(400.0)));
+    assert_eq!(op.pointer("/kind/stepover").and_then(Value::as_f64), Some(0.4));
+    assert!(!overridden(&job, &op, "feed", "/feed"));
+}
+
+#[test]
+fn changing_tool_follows_the_library_but_keeps_typed_values() {
+    let job = library_job();
+    let mut op = new_operation(&job, 1, "pocket", Some(4), "Pocket");
+    // A typed feed is an override; the speed still follows the library.
+    set(&mut op, "/feed", json!(350.0));
+    assert!(overridden(&job, &op, "feed", "/feed"));
+    change_tool(&job, &mut op, 3);
+    assert_eq!(op["tool"], json!(3));
+    assert_eq!(op["spindle_rpm"].as_f64(), Some(12000.0), "followed the library");
+    assert_eq!(op["feed"].as_f64(), Some(350.0), "kept as typed");
+    assert_eq!(op.pointer("/kind/stepover").and_then(Value::as_f64), Some(0.3), "the new tool's library stepover");
+    reset_to_library(&job, &mut op, "feed", "/feed");
+    assert_eq!(op["feed"].as_f64(), Some(900.0));
+    assert!(!overridden(&job, &op, "feed", "/feed"));
+}
+
+#[test]
+fn picks_in_the_view_become_the_operations_geometry() {
+    let job = job();
+    let mut op = new_operation(&job, 1, "contour", Some(4), "Contour");
+    assert!(take_picks(&mut op, &[(9, Some(2)), (9, Some(0)), (9, Some(2)), (5, Some(1))]));
+    assert_eq!(picked(&op), Some((9, vec![0, 2])), "the first pick's sketch, its profiles sorted once");
+    assert!(take_picks(&mut op, &[(5, None)]));
+    assert_eq!(picked(&op), Some((5, vec![])), "a whole sketch: all its profiles");
+    let mut drill = new_operation(&job, 1, "drill", Some(4), "Drill");
+    assert!(take_picks(&mut drill, &[(6, Some(1))]));
+    assert_eq!(picked(&drill), Some((6, vec![1])));
+    let mut face = new_operation(&job, 1, "face", None, "Face");
+    assert!(!take_picks(&mut face, &[(6, Some(1))]), "facing takes no geometry");
+    assert!(!take_picks(&mut op, &[]));
+    // The picked operation still reads as an operation.
+    assert!(OpForm::create(op).operation().is_some());
+}
+
+#[test]
+fn the_setup_form_saves_its_machine() {
+    let job = job();
+    let setup = job.setup(1).unwrap_or_else(|| panic!("no setup"));
+    let mut form = SetupForm::of(setup, SetupTab::Machine);
+    assert_eq!(form.params()["machine"], Value::Null, "the default machine");
+    form.machine = Some("haas-3-axis".into());
+    assert!(form.tab_set(SetupTab::Machine, &SetupForm::of(setup, SetupTab::Machine)));
+    assert_eq!(form.params()["machine"], json!("haas-3-axis"));
+}

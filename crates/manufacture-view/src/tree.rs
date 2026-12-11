@@ -151,12 +151,20 @@ pub struct Row {
     pub folder: bool,
 }
 
-/// Per-operation flags the job model will carry (suppress and lock). Until the model saves them,
-/// the panel keeps them for the session.
+/// The operations that are suppressed and locked, as the job saves them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Flags {
     pub suppressed: BTreeSet<u32>,
     pub locked: BTreeSet<u32>,
+}
+
+impl Flags {
+    pub fn of(job: &Job) -> Self {
+        Flags {
+            suppressed: job.operations.iter().filter(|o| o.suppressed).map(|o| o.id).collect(),
+            locked: job.operations.iter().filter(|o| o.locked).map(|o| o.id).collect(),
+        }
+    }
 }
 
 /// The rows of the Job panel for `job`, in program order: job, Tools, Setups with each setup's
@@ -206,16 +214,20 @@ pub fn trim_number(x: f64) -> String {
 /// document's model revision). Two equal fingerprints mean regenerating would give the same path.
 pub fn fingerprint(job: &Job, op: &Operation, geometry: u64) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    hash_value(&without_name(serde_json::to_value(op).unwrap_or(Value::Null)), &mut hasher);
-    hash_value(&without_name(job.tool(op.tool).and_then(|t| serde_json::to_value(t).ok()).unwrap_or(Value::Null)), &mut hasher);
-    hash_value(&without_name(job.setup(op.setup).and_then(|s| serde_json::to_value(s).ok()).unwrap_or(Value::Null)), &mut hasher);
+    // Only what shapes the path counts: not names, the flags, the library's suggested cutting
+    // data (the operation holds its own values) or the machine the setup posts for.
+    hash_value(&without(serde_json::to_value(op).unwrap_or(Value::Null), &["name", "suppressed", "locked"]), &mut hasher);
+    hash_value(&without(job.tool(op.tool).and_then(|t| serde_json::to_value(t).ok()).unwrap_or(Value::Null), &["name", "cutting"]), &mut hasher);
+    hash_value(&without(job.setup(op.setup).and_then(|s| serde_json::to_value(s).ok()).unwrap_or(Value::Null), &["name", "machine"]), &mut hasher);
     geometry.hash(&mut hasher);
     hasher.finish()
 }
 
-fn without_name(mut v: Value) -> Value {
+fn without(mut v: Value, keys: &[&str]) -> Value {
     if let Some(map) = v.as_object_mut() {
-        map.remove("name");
+        for k in keys {
+            map.remove(*k);
+        }
     }
     v
 }

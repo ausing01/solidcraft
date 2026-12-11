@@ -42,8 +42,14 @@ pub struct ManufactureUi {
     pub selected: Option<NodeKind>,
     /// Generated toolpaths and what they were generated from.
     pub paths: Toolpaths,
-    /// Suppressed and locked operations (kept for the session until the job model saves them).
+    /// Suppressed and locked operations, as of the job last read.
     pub flags: Flags,
+    /// The Simulate dialog is open: its setup, resolution and last result.
+    pub simulate: Option<crate::manufacture_output::SimulateForm>,
+    /// The Post dialog is open: its values and last result.
+    pub post: Option<crate::manufacture_output::PostForm>,
+    /// The selection last taken into the operation panel's Geometry tab.
+    pub picked: Vec<solidcraft_engine::Sel>,
     /// The tool library dialog is open.
     pub library_open: bool,
     /// The tool library dialog's search, filters and the tool being edited.
@@ -148,6 +154,7 @@ fn fingerprint_now(app: &mut SolveApp, job: &Job, op: &Operation) -> u64 {
 /// The state of `op`'s toolpath now.
 pub fn status(app: &mut SolveApp, job: &Job, op: &Operation) -> Status {
     let now = fingerprint_now(app, job, op);
+    app.manufacture.flags = Flags::of(job);
     let ui = &app.manufacture;
     ui.paths.status(op.id, now, &ui.flags)
 }
@@ -297,6 +304,8 @@ pub fn start(app: &mut SolveApp, id: &str) -> bool {
         "manufacture.tool.set" => Action::OpenLibrary,
         "manufacture.toolpath" => Action::GenerateOutOfDate,
         "manufacture.operation.set" => Action::NewOperation,
+        "manufacture.simulate" => Action::Simulate,
+        "manufacture.post" => Action::Post,
         _ => return false,
     };
     let job = match job(app) {
@@ -320,6 +329,9 @@ pub fn start(app: &mut SolveApp, id: &str) -> bool {
                 return true;
             }
         },
+        // Simulating runs one setup: the selected one, or the selected operation's.
+        (Action::Simulate, Some(NodeKind::Setup(id))) => NodeKind::Setup(id),
+        (Action::Simulate, Some(NodeKind::Operation(op))) => job.operation(op).map_or(NodeKind::Job, |op| NodeKind::Setup(op.setup)),
         _ => NodeKind::Job,
     };
     act(app, &job, kind, action);
@@ -348,6 +360,7 @@ pub fn act(app: &mut SolveApp, job: &Job, kind: NodeKind, action: Action) {
         (Action::Edit, NodeKind::Operation(id)) => {
             if let Some(op) = job.operation(id) {
                 app.manufacture.op_form = Some(crate::manufacture_operation::OpForm::edit(op));
+                app.manufacture.picked = app.session.selection.clone();
                 app.manufacture.preview = None;
             }
             Ok(())
@@ -374,12 +387,12 @@ pub fn act(app: &mut SolveApp, job: &Job, kind: NodeKind, action: Action) {
             Ok(())
         }
         (Action::Suppress, NodeKind::Operation(id)) => {
-            toggle(&mut app.manufacture.flags.suppressed, id);
-            Ok(())
+            let on = job.operation(id).is_some_and(|op| !op.suppressed);
+            app.run("manufacture.operation.set", json!({"id": id, "suppressed": on})).map(drop)
         }
         (Action::Lock, NodeKind::Operation(id)) => {
-            toggle(&mut app.manufacture.flags.locked, id);
-            Ok(())
+            let on = job.operation(id).is_some_and(|op| !op.locked);
+            app.run("manufacture.operation.set", json!({"id": id, "locked": on})).map(drop)
         }
         (Action::Duplicate, NodeKind::Operation(id)) => duplicate(app, job, id),
         (Action::Delete, NodeKind::Operation(id)) => app.run("manufacture.operation.delete", json!({"id": id})).map(drop),
@@ -389,12 +402,16 @@ pub fn act(app: &mut SolveApp, job: &Job, kind: NodeKind, action: Action) {
             let _ = id;
             Ok(())
         }
+        (Action::Simulate, NodeKind::Setup(setup)) => {
+            crate::manufacture_output::open_simulate(app, job, Some(setup));
+            Ok(())
+        }
         (Action::Simulate, _) => {
-            app.start("manufacture.simulate");
+            crate::manufacture_output::open_simulate(app, job, None);
             Ok(())
         }
         (Action::Post, _) => {
-            app.start("manufacture.post");
+            crate::manufacture_output::open_post(app, job);
             Ok(())
         }
         (Action::NewOperation, NodeKind::Setup(setup)) => {
@@ -402,6 +419,7 @@ pub fn act(app: &mut SolveApp, job: &Job, kind: NodeKind, action: Action) {
             let name = crate::tr!(app, "manufacture.op.default_name", number = &(job.operations.len() + 1).to_string()).to_string();
             let value = crate::manufacture_operation::new_operation(job, setup, "contour", sketch, &name);
             app.manufacture.op_form = Some(crate::manufacture_operation::OpForm::create(value));
+            app.manufacture.picked = app.session.selection.clone();
             app.manufacture.preview = None;
             Ok(())
         }
@@ -409,12 +427,6 @@ pub fn act(app: &mut SolveApp, job: &Job, kind: NodeKind, action: Action) {
     };
     if let Err(error) = result {
         app.set_status(error, true);
-    }
-}
-
-fn toggle(set: &mut BTreeSet<u32>, id: u32) {
-    if !set.remove(&id) {
-        set.insert(id);
     }
 }
 
@@ -448,9 +460,13 @@ fn duplicate(app: &mut SolveApp, job: &Job, id: u32) -> Result<(), String> {
 /// what it was planned from ([`tick`] takes them up). In the browser, or when no thread can start,
 /// it plans here.
 pub fn generate(app: &mut SolveApp, job: &Job, ids: &[u32]) {
+    app.manufacture.flags = Flags::of(job);
     for &id in ids {
+        // A locked operation keeps the toolpath it has; one it has none of yet (toolpaths are not
+        // saved) is generated once.
         let flags = &app.manufacture.flags;
-        if flags.suppressed.contains(&id) || flags.locked.contains(&id) || app.manufacture.running.iter().any(|r| r.op == id) {
+        let locked_with_path = flags.locked.contains(&id) && app.manufacture.plans.contains_key(&id);
+        if flags.suppressed.contains(&id) || locked_with_path || app.manufacture.running.iter().any(|r| r.op == id) {
             continue;
         }
         let Some(op) = job.operation(id) else { continue };
@@ -584,6 +600,7 @@ pub(crate) fn operation_panel(app: &mut SolveApp, ui: &mut egui::Ui) {
             return;
         }
     };
+    take_view_picks(app, &mut form);
     match crate::manufacture_operation::contents(app, ui, &job, &mut form) {
         Some(true) => match app.run("manufacture.operation.set", form.params()) {
             Ok(reply) => {
@@ -609,6 +626,31 @@ pub(crate) fn operation_panel(app: &mut SolveApp, ui: &mut egui::Ui) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
     }
     app.manufacture.op_form = Some(form);
+}
+
+/// While the Geometry tab is open, a new selection of sketch profiles in the view (or of a sketch
+/// in the Browser) becomes the operation's geometry. The selection the panel opened with is not
+/// taken: only what is picked after.
+fn take_view_picks(app: &mut SolveApp, form: &mut crate::manufacture_operation::OpForm) {
+    use solidcraft_engine::Sel;
+    if form.tab != crate::manufacture_operation::OpTab::Geometry || app.session.selection == app.manufacture.picked {
+        return;
+    }
+    app.manufacture.picked = app.session.selection.clone();
+    let doc = &app.session.doc;
+    let picks: Vec<(u64, Option<usize>)> = app
+        .session
+        .selection
+        .iter()
+        .filter_map(|sel| match sel {
+            Sel::Profile { sketch, index } => Some((*sketch, Some(*index))),
+            Sel::Feature { id } if matches!(doc.feature(*id).map(|f| &f.kind), Some(solidcraft_engine::doc::FeatureKind::Sketch { .. })) => {
+                Some((*id, None))
+            }
+            _ => None,
+        })
+        .collect();
+    solidcraft_manufacture_view::forms::take_picks(&mut form.value, &picks);
 }
 
 /// Plans the typed values in the background when they changed (an edited operation only: a new

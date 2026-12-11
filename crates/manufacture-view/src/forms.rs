@@ -44,6 +44,31 @@ pub struct ToolForm {
     pub corner_radius: f64,
     pub flute_length: f64,
     pub shank_diameter: f64,
+    /// Library cutting data in [`CUTTING`]'s order; 0 = not given.
+    pub cutting: [f64; 5],
+}
+
+/// The library's cutting data: its key in `cutting`, where an operation holds the value (a JSON
+/// pointer), and its label.
+pub const CUTTING: [(&str, &str, &str); 5] = [
+    ("spindle_rpm", "/spindle_rpm", "manufacture.op.spindle"),
+    ("feed", "/feed", "manufacture.op.feed"),
+    ("plunge_feed", "/plunge_feed", "manufacture.op.plunge_feed"),
+    ("stepdown", "/stepdown", "manufacture.op.stepdown"),
+    ("stepover", "/kind/stepover", "manufacture.op.stepover"),
+];
+
+/// One of a tool's library values by its key in [`CUTTING`].
+pub fn cutting_value(tool: &Tool, key: &str) -> Option<f64> {
+    let c = tool.cutting;
+    match key {
+        "spindle_rpm" => c.spindle_rpm,
+        "feed" => c.feed,
+        "plunge_feed" => c.plunge_feed,
+        "stepdown" => c.stepdown,
+        "stepover" => c.stepover,
+        _ => None,
+    }
 }
 
 impl ToolForm {
@@ -57,6 +82,7 @@ impl ToolForm {
             corner_radius: tool.corner_radius,
             flute_length: tool.flute_length.unwrap_or(0.0),
             shank_diameter: tool.shank_diameter.unwrap_or(0.0),
+            cutting: CUTTING.map(|(key, _, _)| cutting_value(tool, key).unwrap_or(0.0)),
         }
     }
 
@@ -85,6 +111,9 @@ impl ToolForm {
         if self.shank_diameter > 0.0 {
             p["shank_diameter"] = json!(self.shank_diameter);
         }
+        let cutting: serde_json::Map<String, Value> =
+            CUTTING.iter().zip(self.cutting).map(|((key, _, _), v)| ((*key).to_owned(), if v > 0.0 { json!(v) } else { Value::Null })).collect();
+        p["cutting"] = Value::Object(cutting);
         p
     }
 }
@@ -129,8 +158,8 @@ pub struct SetupForm {
     pub id: u32,
     pub tab: SetupTab,
     pub name: String,
-    /// Index into the built-in machine names.
-    pub machine: usize,
+    /// The built-in machine, by name; `None` is the default machine.
+    pub machine: Option<String>,
     /// 0 = XY, 1 = XZ, 2 = YZ.
     pub plane: usize,
     pub origin: [f64; 3],
@@ -149,7 +178,7 @@ impl SetupForm {
             id: setup.id,
             tab,
             name: setup.name.clone(),
-            machine: 0,
+            machine: setup.machine.clone(),
             plane: plane_index(setup),
             origin: [setup.frame.origin.x, setup.frame.origin.y, setup.frame.origin.z],
             work_offset: WorkOffset::ALL.iter().position(|w| *w == setup.work_offset).unwrap_or(0),
@@ -183,6 +212,7 @@ impl SetupForm {
             "origin": self.origin,
             "work_offset": offset,
             "clearance": self.clearance,
+            "machine": self.machine,
         });
         if self.has_stock {
             p["stock"] = json!({"min": self.stock_min, "max": self.stock_max});
@@ -266,12 +296,12 @@ fn kind_value(kind: &str, sketch: Option<u64>) -> Value {
 /// A new operation of type `kind` in `setup`, with the first suitable tool and working values,
 /// as `manufacture.operation.set` takes it (no id: the command gives the next free one).
 pub fn new_operation(job: &Job, setup: u32, kind: &str, sketch: Option<u64>, name: &str) -> Value {
-    let tool = suitable_tools(job, kind).first().map(|t| (t.id, t.diameter));
-    let (tool, diameter) = tool.unwrap_or((0, 6.0));
-    json!({
+    let tool = suitable_tools(job, kind).first().copied();
+    let diameter = tool.map_or(6.0, |t| t.diameter);
+    let mut op = json!({
         "name": name,
         "setup": setup,
-        "tool": tool,
+        "tool": tool.map_or(0, |t| t.id),
         "kind": kind_value(kind, sketch),
         "top": 0.0,
         "bottom": -5.0,
@@ -281,7 +311,90 @@ pub fn new_operation(job: &Job, setup: u32, kind: &str, sketch: Option<u64>, nam
         "feed": 600.0,
         "plunge_feed": 200.0,
         "coolant": false,
-    })
+    });
+    if let Some(t) = tool {
+        for (key, pointer, _) in CUTTING {
+            if let Some(v) = cutting_value(t, key)
+                && op.pointer(pointer).is_some()
+            {
+                set(&mut op, pointer, json!(v));
+            }
+        }
+    }
+    op
+}
+
+/// The library value of `key` for the tool `op` uses.
+pub fn library_value(job: &Job, op: &Value, key: &str) -> Option<f64> {
+    let tool = op.get("tool").and_then(Value::as_u64).and_then(|t| u32::try_from(t).ok()).and_then(|t| job.tool(t))?;
+    cutting_value(tool, key)
+}
+
+/// The operation's value at `pointer` differs from its tool's library value for `key` (and the
+/// library gives one).
+pub fn overridden(job: &Job, op: &Value, key: &str, pointer: &str) -> bool {
+    match (library_value(job, op, key), op.pointer(pointer).and_then(Value::as_f64)) {
+        (Some(lib), Some(v)) => (lib - v).abs() > 1e-9 * lib.abs().max(1.0),
+        _ => false,
+    }
+}
+
+/// Puts the library value of `key` back at `pointer`, when the tool has one.
+pub fn reset_to_library(job: &Job, op: &mut Value, key: &str, pointer: &str) {
+    if let Some(v) = library_value(job, op, key)
+        && op.pointer(pointer).is_some()
+    {
+        set(op, pointer, json!(v));
+    }
+}
+
+/// Picks tool `id` for the operation. Values that followed the old tool's library (or that it
+/// had none for) take the new tool's library values; values typed over the library stay.
+pub fn change_tool(job: &Job, op: &mut Value, id: u32) {
+    let kept: Vec<bool> = CUTTING.iter().map(|(key, pointer, _)| overridden(job, op, key, pointer)).collect();
+    op["tool"] = json!(id);
+    for ((key, pointer, _), kept) in CUTTING.iter().zip(kept) {
+        if !kept {
+            reset_to_library(job, op, key, pointer);
+        }
+    }
+}
+
+/// Where an operation of type `kind` names its sketch, and its profiles list; `None` for facing.
+pub fn source_pointers(kind: &str) -> Option<(&'static str, &'static str)> {
+    match kind {
+        "face" => None,
+        "drill" => Some(("/kind/points/sketch", "/kind/points/profiles")),
+        _ => Some(("/kind/source/sketch", "/kind/source/profiles")),
+    }
+}
+
+/// Takes picked geometry into the operation: `picks` are `(sketch, profile)` pairs, a whole
+/// sketch with no profile. The first pick's sketch becomes the source; its picked profiles
+/// (sorted, each once) become the profiles cut, none meaning all of them. False when nothing
+/// applies (no picks, or facing).
+pub fn take_picks(op: &mut Value, picks: &[(u64, Option<usize>)]) -> bool {
+    let Some((sketch_at, profiles_at)) = source_pointers(kind_of(op)) else { return false };
+    let Some(&(sketch, _)) = picks.first() else { return false };
+    let whole = picks.iter().any(|(s, p)| *s == sketch && p.is_none());
+    let mut profiles: Vec<usize> = if whole { Vec::new() } else { picks.iter().filter(|(s, _)| *s == sketch).filter_map(|(_, p)| *p).collect() };
+    profiles.sort_unstable();
+    profiles.dedup();
+    set(op, sketch_at, json!(sketch));
+    set(op, profiles_at, json!(profiles));
+    true
+}
+
+/// The sketch and profiles the operation cuts now (profiles empty: all of them).
+pub fn picked(op: &Value) -> Option<(u64, Vec<usize>)> {
+    let (sketch_at, profiles_at) = source_pointers(kind_of(op))?;
+    let sketch = op.pointer(sketch_at).and_then(Value::as_u64)?;
+    let profiles = op
+        .pointer(profiles_at)
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_u64).filter_map(|p| usize::try_from(p).ok()).collect())
+        .unwrap_or_default();
+    Some((sketch, profiles))
 }
 
 /// Changes the operation's type, keeping the sketch it cuts.

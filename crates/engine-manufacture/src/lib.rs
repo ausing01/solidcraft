@@ -264,6 +264,24 @@ fn tool_set(s: &mut Session, p: &Value) -> Result<Value> {
         m.entry("flutes").or_insert_with(|| json!(kind.default_flutes()));
         m.entry("tip_angle").or_insert_with(|| json!(kind.default_tip_angle()));
     }
+    // `cutting` changes the keys it gives; a null clears one.
+    if let Some(given) = m.get("cutting").cloned() {
+        let Value::Object(given) = given else {
+            return Err(bad(cmd, "`cutting` is an object {spindle_rpm?, feed?, plunge_feed?, stepdown?, stepover?}"));
+        };
+        let mut merged = match existing.as_ref().map(|t| serde_json::to_value(t.cutting)) {
+            Some(Ok(Value::Object(old))) => old,
+            _ => Map::new(),
+        };
+        for (k, v) in given {
+            if v.is_null() {
+                merged.remove(&k);
+            } else {
+                merged.insert(k, v);
+            }
+        }
+        m.insert("cutting".into(), Value::Object(merged));
+    }
     let tool: mf::Tool = patched(existing.as_ref(), id, &m, cmd)?;
     tool.validate().map_err(|e| bad(cmd, e.to_string()))?;
     upsert(&mut job.tools, tool.clone(), |t| t.id == id);
@@ -313,6 +331,19 @@ fn setup_set(s: &mut Session, p: &Value) -> Result<Value> {
             frame.origin = serde_json::from_value::<Vec3>(o).map_err(|_| bad(cmd, "`origin` is [x, y, z]"))?;
         }
         m.insert("frame".into(), to_json(&frame, cmd)?);
+    }
+    match m.get("machine") {
+        // A null clears it: the patch writes null, which reads as no machine.
+        None | Some(Value::Null) => {}
+        Some(Value::String(name)) => {
+            if post::Machine::builtin(name).is_none() {
+                return Err(bad(
+                    cmd,
+                    format!("there is no built-in machine `{}`: use one of {}", post::plain(name), post::Machine::BUILTIN.join(", ")),
+                ));
+            }
+        }
+        Some(_) => return Err(bad(cmd, "`machine` is a built-in machine's name, or null for the default")),
     }
     let setup: mf::Setup = patched(existing.as_ref(), id, &m, cmd)?;
     setup.validate().map_err(|e| bad(cmd, e.to_string()))?;
@@ -369,7 +400,27 @@ fn operation_set(s: &mut Session, p: &Value) -> Result<Value> {
     let mut job = job_of(s);
     let id = id_of(&m, job.operations.iter().map(|x| x.id), cmd)?;
     let existing = job.operation(id).cloned();
+    if let Some(e) = existing.as_ref().filter(|e| e.locked && m.get("locked") != Some(&json!(false)))
+        && let Some(k) = m.keys().find(|k| !matches!(k.as_str(), "id" | "name" | "locked" | "suppressed"))
+    {
+        return Err(bad(cmd, format!("operation {} is locked: unlock it (`locked`: false) to change `{k}`", e.id)));
+    }
     if existing.is_none() {
+        // A new operation starts from its tool's library data where it gives no value.
+        let tool = m.get("tool").and_then(Value::as_u64).and_then(|t| u32::try_from(t).ok()).and_then(|t| job.tool(t)).cloned();
+        if let Some(t) = &tool {
+            let c = t.cutting;
+            for (key, value) in [("spindle_rpm", c.spindle_rpm), ("feed", c.feed), ("plunge_feed", c.plunge_feed), ("stepdown", c.stepdown)] {
+                if let Some(v) = value {
+                    m.entry(key).or_insert_with(|| json!(v));
+                }
+            }
+            if let (Some(v), Some(Value::Object(kind))) = (c.stepover, m.get_mut("kind"))
+                && matches!(kind.get("type").and_then(Value::as_str), Some("face" | "pocket"))
+            {
+                kind.entry("stepover").or_insert_with(|| json!(v));
+            }
+        }
         if !m.contains_key("name") {
             let kind = m.get("kind").and_then(|k| k.get("type")).and_then(Value::as_str).unwrap_or("operation");
             let kind: String = kind.chars().filter(char::is_ascii_alphanumeric).take(16).collect();
@@ -582,10 +633,19 @@ fn machine_and_post(p: &Value, cmd: &str) -> Result<(post::Machine, post::Post)>
 fn post_program(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "manufacture.post";
     object(p, cmd)?;
-    let (machine, post_file) = machine_and_post(p, cmd)?;
     let tol = tolerance(p, "tolerance", cmd)?;
     let job = s.doc.manufacture.clone();
-    let ids = operation_ids(p, job.operations.iter().map(|o| o.id), cmd)?;
+    let ids = operation_ids(p, job.operations.iter().filter(|o| !o.suppressed).map(|o| o.id), cmd)?;
+    // With no machine given, the setup of the first operation names it.
+    let mut p = p.clone();
+    if p.get("machine").is_none_or(Value::is_null)
+        && let Some(name) = ids.first().and_then(|id| job.operation(*id)).and_then(|o| job.setup(o.setup)).and_then(|x| x.machine.clone())
+        && let Value::Object(map) = &mut p
+    {
+        map.insert("machine".into(), json!(name));
+    }
+    let p = &p;
+    let (machine, post_file) = machine_and_post(p, cmd)?;
     if ids.is_empty() {
         return Err(bad(cmd, "the job has no operations to post"));
     }
@@ -697,7 +757,7 @@ pub fn watch_run(s: &mut Session, setup: Option<u32>, cell: f64, rapid_rate: f64
     let job = s.doc.manufacture.clone();
     let setup = setup_of(&job, setup, cmd)?;
     let stock = setup.stock.ok_or_else(|| bad(cmd, format!("setup {} has no stock: give it `stock` {{min, max}} to simulate", setup.id)))?;
-    let ids: Vec<u32> = job.operations.iter().filter(|o| o.setup == setup.id).map(|o| o.id).collect();
+    let ids: Vec<u32> = job.operations.iter().filter(|o| o.setup == setup.id && !o.suppressed).map(|o| o.id).collect();
     if ids.is_empty() {
         return Err(bad(cmd, format!("setup {} has no operations to simulate", setup.id)));
     }
@@ -740,7 +800,7 @@ fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let setup = setup_of(&job, setup_id, cmd)?;
     let stock = setup.stock.ok_or_else(|| bad(cmd, format!("setup {} has no stock: give it `stock` {{min, max}} to simulate", setup.id)))?;
-    let ids = operation_ids(p, job.operations.iter().filter(|o| o.setup == setup.id).map(|o| o.id), cmd)?;
+    let ids = operation_ids(p, job.operations.iter().filter(|o| o.setup == setup.id && !o.suppressed).map(|o| o.id), cmd)?;
     if ids.is_empty() {
         return Err(bad(cmd, format!("setup {} has no operations to simulate", setup.id)));
     }

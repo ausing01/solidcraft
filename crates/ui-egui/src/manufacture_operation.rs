@@ -8,7 +8,10 @@
 
 use serde_json::{Value, json};
 use solidcraft_manufacture_model::Job;
-pub use solidcraft_manufacture_view::forms::{KINDS, OpForm, OpTab, kind_of, new_operation, num, set, set_kind, suitable_tools, tabs_for};
+pub use solidcraft_manufacture_view::forms::{
+    KINDS, OpForm, OpTab, change_tool, kind_of, library_value, new_operation, num, overridden, picked, reset_to_library, set, set_kind,
+    suitable_tools, tabs_for,
+};
 
 use crate::SolveApp;
 use crate::manufacture_tree::trim_number;
@@ -31,6 +34,41 @@ fn number_row(ui: &mut egui::Ui, label_key: &str, op: &mut Value, pointer: &str,
     ui_kit::row(ui, solidcraft_ui_text::tr_by_id(label_key), |ui| ui_kit::number_field(ui, &mut v, range, 0.1, suffix));
     if v != before {
         set(op, pointer, json!(v));
+    }
+}
+
+/// A number the tool's library can give (`key` in its cutting data): the field, then the library
+/// value under it, marked when the operation's own value differs, with a button that puts the
+/// library value back.
+#[allow(clippy::too_many_arguments)]
+fn library_row(
+    app: &SolveApp,
+    ui: &mut egui::Ui,
+    job: &Job,
+    op: &mut Value,
+    key: &str,
+    pointer: &str,
+    label_key: &str,
+    default: f64,
+    range: std::ops::RangeInclusive<f64>,
+    suffix: &str,
+) {
+    number_row(ui, label_key, op, pointer, default, range, suffix);
+    let Some(lib) = library_value(job, op, key) else { return };
+    let value = format!("{}{suffix}", trim_number(lib));
+    if overridden(job, op, key, pointer) {
+        let note = crate::tr!(app, "manufacture.op.overridden", value = &value);
+        let mut reset = false;
+        ui.horizontal(|ui| {
+            ui_kit::text(ui, &note, ui_kit::Text::Report("override", false));
+            reset = ui_kit::button(ui, crate::tr!("manufacture.op.use_library"), ui_kit::Button::Normal).clicked();
+        });
+        if reset {
+            reset_to_library(job, op, key, pointer);
+        }
+    } else {
+        let note = crate::tr!(app, "manufacture.op.from_library", value = &value);
+        ui_kit::text(ui, &note, ui_kit::Text::Note("library"));
     }
 }
 
@@ -73,6 +111,9 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
     if ui_kit::segmented(ui, &mut page, &labels, ui_kit::Segments { page_switch: true, ..Default::default() }) {
         form.tab = tabs.get(page).copied().unwrap_or_default();
     }
+    if form.value.get("locked").and_then(Value::as_bool).unwrap_or(false) {
+        ui_kit::text(ui, crate::tr!("manufacture.op.locked_note"), ui_kit::Text::Report("locked", false));
+    }
     let op = &mut form.value;
     match form.tab {
         OpTab::Tool => {
@@ -86,7 +127,7 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
             } else if ui_kit::choice_row(ui, crate::tr!("manufacture.op.tool"), "sc_manufacture_op_tool", &mut index, &names).changed()
                 && let Some(tool) = tools.get(index)
             {
-                op["tool"] = json!(tool.id);
+                change_tool(job, op, tool.id);
             }
             if ui_kit::button(ui, crate::tr!("manufacture.library.new_tool"), ui_kit::Button::Normal).clicked() {
                 app.manufacture.library_open = true;
@@ -100,6 +141,7 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
             let sketches = sketches(app);
             let names: Vec<&str> = sketches.iter().map(|(_, n)| n.as_str()).collect();
             let pointer = if kind == "drill" { "/kind/points/sketch" } else { "/kind/source/sketch" };
+            let profiles_at = if kind == "drill" { "/kind/points/profiles" } else { "/kind/source/profiles" };
             let current = op.pointer(pointer).and_then(Value::as_u64).unwrap_or(0);
             let mut index = sketches.iter().position(|(id, _)| *id == current).unwrap_or(0);
             if sketches.is_empty() {
@@ -110,6 +152,26 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
                     && let Some((id, _)) = sketches.get(index)
                 {
                     set(op, pointer, json!(id));
+                    set(op, profiles_at, json!([]));
+                }
+                ui_kit::text(ui, crate::tr!("manufacture.op.pick_note"), ui_kit::Text::Hint("pick"));
+                if let Some((sketch, profiles)) = picked(op) {
+                    let name = sketches.iter().find(|(id, _)| *id == sketch).map_or("", |(_, n)| n.as_str());
+                    let text = if profiles.is_empty() {
+                        crate::tr!(app, "manufacture.op.picked_all", sketch = name)
+                    } else {
+                        crate::tr!(app, "manufacture.op.picked_some", sketch = name, count = &profiles.len().to_string())
+                    };
+                    let mut all = false;
+                    ui.horizontal(|ui| {
+                        ui_kit::text(ui, &text, ui_kit::Text::Note("picked"));
+                        if !profiles.is_empty() {
+                            all = ui_kit::button(ui, crate::tr!("manufacture.op.all_profiles"), ui_kit::Button::Normal).clicked();
+                        }
+                    });
+                    if all {
+                        set(op, profiles_at, json!([]));
+                    }
                 }
             }
             if kind == "contour" {
@@ -130,7 +192,7 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
         OpTab::Cutting => {
             match kind.as_str() {
                 "face" => {
-                    number_row(ui, "manufacture.op.stepover", op, "/kind/stepover", 0.6, 0.05..=1.0, "");
+                    library_row(app, ui, job, op, "stepover", "/kind/stepover", "manufacture.op.stepover", 0.6, 0.05..=1.0, "");
                     number_row(ui, "manufacture.op.margin", op, "/kind/margin", 2.0, 0.0..=1000.0, " mm");
                 }
                 "drill" => {
@@ -145,7 +207,7 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
                 }
                 _ => {
                     if kind == "pocket" {
-                        number_row(ui, "manufacture.op.stepover", op, "/kind/stepover", 0.4, 0.05..=1.0, "");
+                        library_row(app, ui, job, op, "stepover", "/kind/stepover", "manufacture.op.stepover", 0.4, 0.05..=1.0, "");
                         let mut finish = op.pointer("/kind/finish").and_then(Value::as_bool).unwrap_or(false);
                         if ui_kit::checkbox(ui, crate::tr!("manufacture.op.finish_pass"), &mut finish).changed() {
                             set(op, "/kind/finish", json!(finish));
@@ -156,7 +218,7 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
                     number_row(ui, "manufacture.op.allowance", op, "/kind/allowance", 0.0, -100.0..=100.0, " mm");
                 }
             }
-            number_row(ui, "manufacture.op.stepdown", op, "/stepdown", 1.0, 0.01..=1000.0, " mm");
+            library_row(app, ui, job, op, "stepdown", "/stepdown", "manufacture.op.stepdown", 1.0, 0.01..=1000.0, " mm");
         }
         OpTab::Entry => {
             let labels = [crate::tr!("manufacture.op.plunge"), crate::tr!("manufacture.op.ramp"), crate::tr!("manufacture.op.helical")];
@@ -171,9 +233,9 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
             }
         }
         OpTab::Feeds => {
-            number_row(ui, "manufacture.op.spindle", op, "/spindle_rpm", 8000.0, 1.0..=100_000.0, " rpm");
-            number_row(ui, "manufacture.op.feed", op, "/feed", 600.0, 1.0..=100_000.0, " mm/min");
-            number_row(ui, "manufacture.op.plunge_feed", op, "/plunge_feed", 200.0, 0.0..=100_000.0, " mm/min");
+            library_row(app, ui, job, op, "spindle_rpm", "/spindle_rpm", "manufacture.op.spindle", 8000.0, 1.0..=100_000.0, " rpm");
+            library_row(app, ui, job, op, "feed", "/feed", "manufacture.op.feed", 600.0, 1.0..=100_000.0, " mm/min");
+            library_row(app, ui, job, op, "plunge_feed", "/plunge_feed", "manufacture.op.plunge_feed", 200.0, 0.0..=100_000.0, " mm/min");
         }
     }
     if let Some(error) = &form.error {
