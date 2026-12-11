@@ -13,6 +13,7 @@ feeds are mm/min.
 | Crate | Layer | What |
 |---|---|---|
 | `solidcore/crates/manufacture-geom` | solidcore, open maths | offsets (arc-preserving), the toolpath IR, planners, path safety checks, the read-back comparison, the simulation. Builds and tests without SolidCraft. |
+| `crates/manufacture-catalog` | L1 | tool makers' published tool libraries read into one catalogue (see Tool catalogue) |
 | `crates/manufacture-model` | L1 | the job a design saves: tools, setups, operations; one operation to one toolpath |
 | `crates/manufacture-post` | L1 | machine definitions, post files, G-code writing and reading back |
 | `crates/engine-manufacture` | L4 | the `manufacture.*` commands (contracts in `crates/engine/src/schema/manufacture.rs`) |
@@ -49,6 +50,44 @@ the inside of a pocket or hole; conventional runs the other way.
 (slanting down along the outline at `ramp_angle`, then a lap at depth) or `helical` (a spiral
 of `helix_diameter` at `helix_angle`, written as arcs). A helix that fits nowhere ramps instead,
 and the plan says so in its warnings.
+
+## Tool catalogue
+
+`solidcraft_manufacture_catalog` reads tool makers' published tool library files and merges them
+into one catalogue, one entry per maker and catalogue number (EDP). Each reader takes the file's
+text; there are no dependencies (a small JSON reader and XML scanner of its own, nesting bounded).
+
+| Reader | File | Gives |
+|---|---|---|
+| `read_etl(text, maker, group)` | ESPRIT technology library (`.etl`) | the master: identity, kind, geometry |
+| `read_nx(text, file_name, group)` | NX tool library (`.dat`) | identity, kind, geometry, barrel profiles; units from the file name (`IMPERIAL_`, `METRIC_`) |
+| `read_fusion(text, group)` | Fusion tool library (`.json`) | identity, kind, geometry, product link |
+| `read_gdml(text, maker)` | ESPRIT TNG library (`.gdml`) | outlines only: revolved solids of lines and arcs |
+
+An entry holds the maker, EDP, description line, group (the file's family), kind, the units it was
+listed in, the cutting diameter and, when the file gives them, corner radius, corner chamfer leg,
+tip diameter, flutes, length of cut, reach (necked tools only), neck, overall length and shank
+diameters, taper (per side), included and helix angles, coating, a barrel profile, the product
+link, an outline and the formats it came from. Kinds: flat, ball, corner radius, corner chamfer,
+tapered flat, ball and corner radius, chamfer mill, spot drill, drill, lens, oval and taper
+barrels, other. Values are millimetres and degrees.
+
+A tool that fails a check (lengths finite, 0 to 10 m and the main ones above 0; taper and helix
+0–90°, included 0–180°; corner radius at most half the diameter; 1–64 flutes; an EDP of at most 64
+characters) is skipped with its reason, and the rest of the file is read.
+
+`Catalogue` merges any number of files in any order: entries match on the maker's name squashed
+to lowercase letters and digits (a trailing "solutions", "tools" or "tool" taken off) and the
+EDP. ESPRIT outranks NX, which outranks Fusion: the higher-ranked value stands and a lower one
+only fills an empty field. Where two sources both have a value and they differ by more than
+0.005 mm or 0.01° (or in kind or flute count), the catalogue records both. Outlines attach by maker
+and EDP; the shank the `.gdml` files draw at a holder-size placeholder is dropped when it is wider
+than the tool's own shank.
+
+The catalogue carries no cutting data: none of these formats has real speeds and feeds. To check
+the readers against real files (kept outside the repository), run
+`cargo run --release -p solidcraft-manufacture-catalog --example catalog_report -- --maker
+"Harvey Tool" <files> --maker Helical <files>`.
 
 ## Toolpaths
 

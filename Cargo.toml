@@ -38,6 +38,7 @@ solidcraft-feature-shaft-spline = { path = "crates/feature-shaft-spline", defaul
 solidcraft-feature-weld = { path = "crates/feature-weld", default-features = false }
 solidcraft-feature-plastic = { path = "crates/feature-plastic", default-features = false }
 solidcraft-feature-cam = { path = "crates/feature-cam" }
+solidcraft-manufacture-catalog = { path = "crates/manufacture-catalog" }
 solidcraft-manufacture-model = { path = "crates/manufacture-model" }
 solidcraft-manufacture-post = { path = "crates/manufacture-post" }
 solidcraft-engine-manufacture = { path = "crates/engine-manufacture", default-features = false }

@@ -70,7 +70,9 @@ pub const TABLE: &[(&str, Class)] = &[
     ("feature-sheet-metal", Class::Layer(1)),
     ("feature-cam", Class::Layer(1)),
     // Manufacture (CAM): the job a design saves, and posting toolpaths to G-code through machine and
-    // post files; their geometry is solidcore's manufacture-geom
+    // post files; their geometry is solidcore's manufacture-geom. The catalogue reads tool makers'
+    // library files into tool entries, on plain text alone (no workspace dependencies).
+    ("manufacture-catalog", Class::Layer(1)),
     ("manufacture-model", Class::Layer(1)),
     ("manufacture-post", Class::Layer(1)),
     // Forms: editable subdivision cages, their fitting, Match and pipes, on geom alone (its kernel
