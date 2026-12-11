@@ -23,9 +23,10 @@ pub struct PostForm {
     pub machine: usize,
     pub program_name: String,
     pub program_number: u32,
+    /// The operations posted (an operation's or a setup's menu); `None`: every one not suppressed.
+    pub operations: Option<Vec<u32>>,
     /// The last `manufacture.post` reply shown.
     pub result: Option<Value>,
-    pub error: Option<String>,
 }
 
 /// The Simulate dialog's values and its last result.
@@ -34,9 +35,10 @@ pub struct SimulateForm {
     pub setup: u32,
     /// Size of the cells the stock is cut on (mm).
     pub resolution: f64,
+    /// The setup's operations run, up to one picked from its menu; `None`: all not suppressed.
+    pub operations: Option<Vec<u32>>,
     /// The last `manufacture.simulate` reply shown.
     pub result: Option<Value>,
-    pub error: Option<String>,
 }
 
 /// The built-in machine definitions' names (`manufacture.machines`).
@@ -45,21 +47,29 @@ pub(crate) fn machine_names(app: &mut SolveApp) -> Vec<String> {
     reply["machines"].as_array().map(|a| a.iter().filter_map(|m| m["name"].as_str().map(str::to_owned)).collect()).unwrap_or_default()
 }
 
-/// Opens the Post dialog on the machine of the first setup that has one.
-pub fn open_post(app: &mut SolveApp, job: &Job) {
+/// Opens the Post dialog for `operations` (`None`: all not suppressed), on the machine of the
+/// setup of the first of them that names one.
+pub fn open_post(app: &mut SolveApp, job: &Job, operations: Option<Vec<u32>>) {
     let names = machine_names(app);
-    let machine = job.setups.iter().find_map(|s| s.machine.as_deref()).and_then(|m| names.iter().position(|n| n == m)).unwrap_or(0);
+    let posted = |id: u32| operations.as_ref().is_none_or(|ops| ops.contains(&id));
+    let machine = job
+        .operations
+        .iter()
+        .filter(|o| posted(o.id))
+        .find_map(|o| job.setup(o.setup).and_then(|s| s.machine.as_deref()))
+        .and_then(|m| names.iter().position(|n| n == m))
+        .unwrap_or(0);
     let program_name = app.session.doc.name.chars().take(64).collect();
-    app.manufacture.post = Some(PostForm { machine, program_name, program_number: 1001, result: None, error: None });
+    app.manufacture.post = Some(PostForm { machine, program_name, program_number: 1001, operations, result: None });
 }
 
 /// Opens the Simulate dialog on `setup`, or the first setup.
-pub fn open_simulate(app: &mut SolveApp, job: &Job, setup: Option<u32>) {
+pub fn open_simulate(app: &mut SolveApp, job: &Job, setup: Option<u32>, operations: Option<Vec<u32>>) {
     let Some(setup) = setup.or_else(|| job.setups.first().map(|s| s.id)) else {
         app.set_status(crate::tr!(app, "manufacture.needs_setup").to_string(), true);
         return;
     };
-    app.manufacture.simulate = Some(SimulateForm { setup, resolution: 0.5, result: None, error: None });
+    app.manufacture.simulate = Some(SimulateForm { setup, resolution: 0.5, operations, result: None });
 }
 
 /// Draws whichever of the two dialogs is open.
@@ -74,6 +84,9 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
 
 fn post_params(form: &PostForm, names: &[String]) -> Value {
     let mut p = json!({"program_name": form.program_name.trim(), "program_number": form.program_number});
+    if let Some(ops) = &form.operations {
+        p["operations"] = json!(ops);
+    }
     if let Some(name) = names.get(form.machine) {
         p["machine"] = json!(name);
     }
@@ -84,7 +97,7 @@ fn post_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
     let Some(mut form) = app.manufacture.post.take() else { return };
     let names = machine_names(app);
     let title = crate::tr!("manufacture.post.title").to_owned();
-    let window = ui_kit::Window::new(egui::Id::unique("sc_manufacture_post"), "post", &title).actions("", "ui.close", None).cards(2.5);
+    let window = ui_kit::Window::new(egui::Id::unique("sc_manufacture_post"), "export", &title).actions("", "ui.close", None).cards(2.5);
     let mut run = false;
     let mut save = false;
     let (closed, action) = window.show(ctx, true, |ui| {
@@ -92,16 +105,13 @@ fn post_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
         ui_kit::choice_row(ui, crate::tr!("manufacture.setup.machine"), "sc_manufacture_post_machine", &mut form.machine, &labels);
         ui_kit::text_row(ui, crate::tr!("manufacture.post.program_name"), &mut form.program_name, "");
         ui_kit::row(ui, crate::tr!("manufacture.post.program_number"), |ui| ui_kit::number_field(ui, &mut form.program_number, 0..=99_999, 1.0, ""));
-        let posted = job.operations.iter().filter(|o| !o.suppressed).count();
+        let posted = form.operations.as_ref().map_or_else(|| job.operations.iter().filter(|o| !o.suppressed).count(), Vec::len);
         let note = crate::tr!(app, "manufacture.post.operations", count = &posted.to_string());
         ui_kit::text(ui, &note, ui_kit::Text::Note("operations"));
         ui.horizontal(|ui| {
             run = ui_kit::primary_button(ui, crate::tr!("manufacture.post.run")).clicked();
             save = ui_kit::button(ui, crate::tr!("manufacture.post.save"), ui_kit::Button::Normal).clicked();
         });
-        if let Some(error) = &form.error {
-            ui_kit::text(ui, error, ui_kit::Text::Report("error", true));
-        }
         if let Some(result) = &form.result {
             let summary = crate::tr!(
                 app,
@@ -126,9 +136,9 @@ fn post_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
         match app.run("manufacture.post", post_params(&form, &names)) {
             Ok(reply) => {
                 form.result = Some(reply);
-                form.error = None;
             }
-            Err(error) => form.error = Some(error),
+            // `app.run` reports the error; the dialog drops the stale program.
+            Err(_) => form.result = None,
         }
     }
     if save {
@@ -147,7 +157,8 @@ fn post_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
                     let name = std::path::Path::new(&written).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(written);
                     app.set_localized_status(crate::tr!(app, "manufacture.post.saved", name = &name), false);
                 }
-                Err(error) => app.set_status(error, true),
+                // `app.run` has reported it.
+                Err(_) => {}
             }
         });
     }
@@ -159,7 +170,7 @@ fn post_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
 fn simulate_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
     let Some(mut form) = app.manufacture.simulate.take() else { return };
     let title = crate::tr!("manufacture.sim.title").to_owned();
-    let window = ui_kit::Window::new(egui::Id::unique("sc_manufacture_simulate"), "simulate", &title).actions("", "ui.close", None).cards(2.0);
+    let window = ui_kit::Window::new(egui::Id::unique("sc_manufacture_simulate"), "play", &title).actions("", "ui.close", None).cards(2.0);
     let mut run = false;
     let (closed, action) = window.show(ctx, true, |ui| {
         let setups: Vec<&str> = job.setups.iter().map(|s| s.name.as_str()).collect();
@@ -168,13 +179,11 @@ fn simulate_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
             && let Some(s) = job.setups.get(index)
         {
             form.setup = s.id;
+            form.operations = None;
             form.result = None;
         }
         ui_kit::row(ui, crate::tr!("manufacture.sim.resolution"), |ui| ui_kit::number_field(ui, &mut form.resolution, 0.05..=10.0, 0.01, " mm"));
         run = ui_kit::primary_button(ui, crate::tr!("manufacture.sim.run")).clicked();
-        if let Some(error) = &form.error {
-            ui_kit::text(ui, error, ui_kit::Text::Report("error", true));
-        }
         if let Some(result) = &form.result {
             let volume = |key: &str| trim_number(result.pointer(&format!("/volumes/{key}")).and_then(Value::as_f64).unwrap_or(0.0).round());
             let summary = crate::tr!(
@@ -215,16 +224,15 @@ fn simulate_dialog(app: &mut SolveApp, ctx: &egui::Context, job: &Job) {
         }
     });
     if run {
-        let params = json!({"setup": form.setup, "resolution": form.resolution});
+        let mut params = json!({"setup": form.setup, "resolution": form.resolution});
+        if let Some(ops) = &form.operations {
+            params["operations"] = json!(ops);
+        }
         match app.run("manufacture.simulate", params) {
             Ok(reply) => {
                 form.result = Some(reply);
-                form.error = None;
             }
-            Err(error) => {
-                form.result = None;
-                form.error = Some(error);
-            }
+            Err(_) => form.result = None,
         }
     }
     if !(closed || action == ui_kit::Action::Cancel) {

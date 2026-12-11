@@ -403,15 +403,34 @@ pub fn act(app: &mut SolveApp, job: &Job, kind: NodeKind, action: Action) {
             Ok(())
         }
         (Action::Simulate, NodeKind::Setup(setup)) => {
-            crate::manufacture_output::open_simulate(app, job, Some(setup));
+            crate::manufacture_output::open_simulate(app, job, Some(setup), None);
+            Ok(())
+        }
+        // An operation's menu: its setup's operations up to and including it.
+        (Action::Simulate, NodeKind::Operation(id)) => {
+            let setup = job.operation(id).map(|op| op.setup);
+            let mut ops: Vec<u32> = job.operations.iter().filter(|o| Some(o.setup) == setup && !o.suppressed).map(|o| o.id).collect();
+            if let Some(at) = ops.iter().position(|o| *o == id) {
+                ops.truncate(at + 1);
+            }
+            crate::manufacture_output::open_simulate(app, job, setup, Some(ops));
             Ok(())
         }
         (Action::Simulate, _) => {
-            crate::manufacture_output::open_simulate(app, job, None);
+            crate::manufacture_output::open_simulate(app, job, None, None);
+            Ok(())
+        }
+        (Action::Post, NodeKind::Operation(id)) => {
+            crate::manufacture_output::open_post(app, job, Some(vec![id]));
+            Ok(())
+        }
+        (Action::Post, NodeKind::Setup(setup)) => {
+            let ops = job.operations.iter().filter(|o| o.setup == setup && !o.suppressed).map(|o| o.id).collect();
+            crate::manufacture_output::open_post(app, job, Some(ops));
             Ok(())
         }
         (Action::Post, _) => {
-            crate::manufacture_output::open_post(app, job);
+            crate::manufacture_output::open_post(app, job, None);
             Ok(())
         }
         (Action::NewOperation, NodeKind::Setup(setup)) => {

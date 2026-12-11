@@ -484,7 +484,7 @@ pub fn menu(kind: NodeKind) -> &'static [MenuEntry] {
     const OPERATION: &[MenuEntry] = &[
         entry(Action::Edit, "manufacture.menu.edit"),
         entry(Action::Generate, "manufacture.menu.generate"),
-        entry(Action::Simulate, "manufacture.menu.simulate_from_here"),
+        entry(Action::Simulate, "manufacture.menu.simulate_to_here"),
         entry(Action::Post, "manufacture.menu.post_this"),
         entry(Action::Duplicate, "manufacture.menu.duplicate"),
         entry(Action::Suppress, "manufacture.menu.suppress"),

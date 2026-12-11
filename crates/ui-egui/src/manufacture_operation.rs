@@ -58,12 +58,8 @@ fn library_row(
     let value = format!("{}{suffix}", trim_number(lib));
     if overridden(job, op, key, pointer) {
         let note = crate::tr!(app, "manufacture.op.overridden", value = &value);
-        let mut reset = false;
-        ui.horizontal(|ui| {
-            ui_kit::text(ui, &note, ui_kit::Text::Report("override", false));
-            reset = ui_kit::button(ui, crate::tr!("manufacture.op.use_library"), ui_kit::Button::Normal).clicked();
-        });
-        if reset {
+        ui_kit::text(ui, &note, ui_kit::Text::Report("override", false));
+        if ui_kit::button(ui, crate::tr!("manufacture.op.use_library"), ui_kit::Button::Normal).clicked() {
             reset_to_library(job, op, key, pointer);
         }
     } else {
@@ -162,14 +158,8 @@ pub fn contents(app: &mut SolveApp, ui: &mut egui::Ui, job: &Job, form: &mut OpF
                     } else {
                         crate::tr!(app, "manufacture.op.picked_some", sketch = name, count = &profiles.len().to_string())
                     };
-                    let mut all = false;
-                    ui.horizontal(|ui| {
-                        ui_kit::text(ui, &text, ui_kit::Text::Note("picked"));
-                        if !profiles.is_empty() {
-                            all = ui_kit::button(ui, crate::tr!("manufacture.op.all_profiles"), ui_kit::Button::Normal).clicked();
-                        }
-                    });
-                    if all {
+                    ui_kit::text(ui, &text, ui_kit::Text::Note("picked"));
+                    if !profiles.is_empty() && ui_kit::button(ui, crate::tr!("manufacture.op.all_profiles"), ui_kit::Button::Normal).clicked() {
                         set(op, profiles_at, json!([]));
                     }
                 }
