@@ -80,7 +80,8 @@ characters) is skipped with its reason, and the rest of the file is read.
 to lowercase letters and digits (a trailing "solutions", "tools" or "tool" taken off) and the
 EDP. ESPRIT outranks NX, which outranks Fusion: the higher-ranked value stands and a lower one
 only fills an empty field. Where two sources both have a value and they differ by more than
-0.005 mm or 0.01° (or in kind or flute count), the catalogue records both. Outlines attach by maker
+0.005 mm or 0.01° (or in kind or flute count), the catalogue records both. A tool listed both as a
+barrel and as a plain ball is the barrel, the more specific kind (still recorded). Outlines attach by maker
 and EDP; the shank the `.gdml` files draw at a holder-size placeholder is dropped when it is wider
 than the tool's own shank.
 

@@ -413,17 +413,43 @@ fn merge_ranks_fills_records_and_ignores_order() {
 #[test]
 fn merge_records_repeats_without_letting_them_fill() {
     let mut s = String::from(NX_FORMAT);
-    s += "DATA | Helical_1 | 3 | Carbide | BALL | 0.125 | 2 | 0.25 | 0.5 | | | | | | | | | | | |\n";
-    s += "DATA | Helical_1 | 96 | Carbide | LENS MULTI-AXIS | 0.125 | 2 | 0.25 | 0.5 | | | | 0.125 | 1.5 | | | | | | |\n";
+    s += "DATA | Helical_1 | 1 | Carbide | SQUARE | 0.125 | 2 | 0.25 | 0.5 | | | | | | | | | | | |\n";
+    s += "DATA | Helical_1 | 1 | Carbide | SQUARE | 0.125 | 3 | 0.25 | 0.5 | | | | 0.125 | 1.5 | | | | | | |\n";
     let mut c = Catalogue::new();
     c.add(read_nx(&s, "IMPERIAL_h.dat", "").unwrap()).unwrap();
     let built = c.build();
     let t = built.entries.first().unwrap();
-    assert_eq!(t.kind, Kind::Ball);
+    assert_eq!(t.flutes, Some(2));
     assert_eq!(t.shank_diameter, None);
-    assert_eq!(built.disagreements.len(), 1);
     let d = built.disagreements.first().unwrap();
-    assert_eq!((d.field, d.kept.as_str(), d.dropped.as_str()), ("kind", "ball", "lens_barrel"));
+    assert_eq!((d.field, d.kept.as_str(), d.dropped.as_str()), ("flutes", "2", "3"));
+}
+
+/// A tool listed as a lens barrel and as a ball is the barrel, in a repeat or across files and in
+/// either order; the disagreement is recorded with the barrel kept.
+#[test]
+fn merge_barrel_kind_wins_over_ball() {
+    let ball = "DATA | Helical_1 | 3 | Carbide | BALL | 0.125 | 2 | 0.25 | 0.5 | | | | | | | | | | | |\n";
+    let lens = "DATA | Helical_1 | 96 | Carbide | LENS MULTI-AXIS | 0.125 | 2 | 0.25 | 0.5 | | | | | | | 2.0 | 0.05 | | | |\n";
+    let check = |built: Built| {
+        let t = built.entries.first().unwrap();
+        assert_eq!(t.kind, Kind::LensBarrel);
+        assert!(close(t.barrel.profile_radius, 50.8));
+        assert_eq!(built.disagreements.len(), 1, "{:?}", built.disagreements);
+        let d = built.disagreements.first().unwrap();
+        assert_eq!((d.field, d.kept.as_str(), d.dropped.as_str()), ("kind", "lens_barrel", "ball"));
+    };
+    for (first, second) in [(ball, lens), (lens, ball)] {
+        // One file: the second row is a repeat.
+        let mut c = Catalogue::new();
+        c.add(read_nx(&format!("{NX_FORMAT}{first}{second}"), "IMPERIAL_h.dat", "").unwrap()).unwrap();
+        check(c.build());
+        // Two files.
+        let mut c = Catalogue::new();
+        c.add(read_nx(&format!("{NX_FORMAT}{first}"), "IMPERIAL_a.dat", "").unwrap()).unwrap();
+        c.add(read_nx(&format!("{NX_FORMAT}{second}"), "IMPERIAL_b.dat", "").unwrap()).unwrap();
+        check(c.build());
+    }
 }
 
 #[test]

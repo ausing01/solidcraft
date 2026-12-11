@@ -2,13 +2,15 @@
 //!
 //! ESPRIT outranks NX, which outranks Fusion. The highest-ranked value is kept and a lower one
 //! only fills an empty field; where two sources both have a value and they differ (beyond 0.005 mm
-//! or 0.01°), the catalogue records it. Reading order does not matter: each key's tools are ranked
-//! before they are merged, and ties are broken by content, not by arrival.
+//! or 0.01°), the catalogue records it. One exception: a tool listed both as a barrel and as a
+//! plain ball is the barrel (the disagreement is still recorded). Reading order does not matter:
+//! each key's tools are ranked before they are merged, and ties are broken by content, not by
+//! arrival.
 
 use std::collections::BTreeMap;
 
 use crate::gdml::ToolOutline;
-use crate::{CatalogError, CatalogTool, MAX_CATALOGUE, Read, Source};
+use crate::{CatalogError, CatalogTool, Kind, MAX_CATALOGUE, Read, Source};
 
 /// Lengths closer than this (mm) agree.
 pub const LENGTH_TOLERANCE: f64 = 0.005;
@@ -224,6 +226,26 @@ fn field<T: Clone>(
     }
 }
 
+/// A tool listed both as a barrel and as a plain ball is the barrel (the more specific kind),
+/// whichever ranks higher; the disagreement is still recorded, with the barrel kept. Its profile
+/// comes from the barrel listing, even one skipped as a repeat.
+fn barrel_over_ball(members: &[(&CatalogTool, bool)], m: &mut CatalogTool, out: &mut [Disagreement]) {
+    if m.kind != Kind::Ball {
+        return;
+    }
+    let Some((barrel, _)) = members.iter().find(|(t, _)| t.kind.is_barrel()) else { return };
+    m.kind = barrel.kind;
+    if m.barrel.is_empty() {
+        m.barrel = barrel.barrel;
+    }
+    // `field` recorded ball as kept: turn the barrel's record round.
+    let barrel_name = barrel.kind.name();
+    if let Some(d) = out.iter_mut().rev().find(|d| d.field == "kind" && d.edp == m.edp && d.maker == m.maker && d.dropped == barrel_name) {
+        std::mem::swap(&mut d.kept, &mut d.dropped);
+        std::mem::swap(&mut d.kept_source, &mut d.dropped_source);
+    }
+}
+
 fn merge(members: &[(&CatalogTool, bool)], out: &mut Vec<Disagreement>) -> Option<CatalogTool> {
     let (first, _) = members.first()?;
     let mut m = (*first).clone();
@@ -252,6 +274,7 @@ fn merge(members: &[(&CatalogTool, bool)], out: &mut Vec<Disagreement>) -> Optio
     m.product_link = fill_text(|t| t.product_link.as_deref().unwrap_or(""));
 
     field(members, &mut m, "kind", |t| Some(t.kind), |m, v| m.kind = v, |a, b| a == b, |k| k.name().to_string(), out);
+    barrel_over_ball(members, &mut m, out);
     field(members, &mut m, "flutes", |t| t.flutes, |m, v| m.flutes = Some(v), |a, b| a == b, |n| n.to_string(), out);
 
     macro_rules! length {

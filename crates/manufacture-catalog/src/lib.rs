@@ -191,6 +191,10 @@ impl Kind {
         matches!(self, Kind::Ball | Kind::TaperedBall)
     }
 
+    pub fn is_barrel(self) -> bool {
+        matches!(self, Kind::LensBarrel | Kind::OvalBarrel | Kind::TaperBarrel)
+    }
+
     pub fn is_tapered(self) -> bool {
         matches!(self, Kind::TaperedFlat | Kind::TaperedBall | Kind::TaperedCornerRadius)
     }
